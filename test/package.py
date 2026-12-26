@@ -1,0 +1,46 @@
+"""Run the Store build using just the files declared in mgu-repo.json."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+apps = json.loads((root / 'mgu-repo.json').read_text())['apps']
+build = apps['build']
+folder, = root.glob(apps['path'])
+spec = json.loads((folder / apps['manifest']).read_text())
+assert spec['id'] == folder.name
+with tempfile.TemporaryDirectory() as tmp:
+    work = Path(tmp)
+    for name in [folder.relative_to(root), build['python'], *build['shared']]:
+        src = root / name
+        if src.is_dir():
+            shutil.copytree(src, work / name)
+        else:
+            (work / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, work / name)
+    out = work / 'out'
+    out.mkdir()
+    subprocess.run([sys.executable, build['python'], *[a.format(**spec) for a in build['args']]],
+                   cwd=work, env=dict(os.environ, MGU_OUT=str(out)), check=True)
+    with tarfile.open(work / build['output'].format(**spec)) as archive:
+        names = archive.getnames()
+        assert not any('oap-sdk' in name for name in names)
+        def read(name):
+            return json.load(archive.extractfile('package/' + name))
+        pkg = read('package.json')
+        assert pkg['name'] == spec['id'] and pkg['version'] == spec['version']
+        assert 'package/' + pkg['main'] in names
+        assert spec['title'] in str(read('rhmiData/variantGroups/Common/texts/ja_JP.json'))
+        proxies = read('manifest.json')['proxies']
+        for iface, fields in spec['signals'].items():
+            assert proxies[iface] == {'attributes': {f: 's' for f in fields if not f.startswith('_')},
+                                      'instances': '1'}
+        for name in names:
+            if name.endswith('.js'):
+                subprocess.run(['node', '--check'], input=archive.extractfile(name).read(), check=True)
+print('OK')

@@ -1,0 +1,29 @@
+{
+  "id": "yuorz_brake_indicator",
+  "title": "ブレーキインジケータ",
+  "description": "メーター中央の地図内にブレーキスイッチと相対レベルを表示します。",
+  "version": "0.1.0",
+  "vendor": "yu-orz",
+  "license": "UNLICENSED",
+  "loggingId": "OBI7",
+  "startType": "manually",
+  "mguHmi": ["ID7"],
+  "requires": { "cluster-render": "0.4.0" },
+  "repoLink": false,
+  "signals": {
+    "de.bmw.powertrain.Powertrain": {
+      "_optional": "ブレーキスイッチ",
+      "InformationVehicleDrive": "s"
+    },
+    "de.bmw.chassis.VehicleStabilizationManagement": {
+      "_optional": "相対レベル",
+      "StabilizationManagement": "s"
+    }
+  },
+  "screens": [{"name": "MAIN", "kind": "menu", "title": "ブレーキインジケータ", "settings": true}],
+  "settings": [
+    {"key": "display", "type": "bool", "label": "メーターに表示", "default": false},
+    {"key": "levels", "type": "bool", "label": "相対レベルを表示（試験用）", "default": false},
+    {"key": "debug", "type": "bool", "label": "信号ログを記録（停車時用）", "default": false}
+  ]
+}
