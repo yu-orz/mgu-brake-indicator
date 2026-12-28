@@ -1,8 +1,8 @@
 {
   "id": "yuorz_brake_indicator",
   "title": "ブレーキインジケータ",
-  "description": "メーター中央の地図内にブレーキスイッチと相対レベルを表示します。",
-  "version": "0.1.0",
+  "description": "2信号から推定したブレーキ操作と相対レベルを表示します。",
+  "version": "0.2.0",
   "vendor": "yu-orz",
   "license": "UNLICENSED",
   "loggingId": "OBI7",
@@ -16,14 +16,15 @@
       "InformationVehicleDrive": "s"
     },
     "de.bmw.chassis.VehicleStabilizationManagement": {
-      "_optional": "相対レベル",
+      "_optional": "運転者制動の照合",
       "StabilizationManagement": "s"
     }
   },
-  "screens": [{"name": "MAIN", "kind": "menu", "title": "ブレーキインジケータ", "settings": true}],
+  "screens": [{"name": "MAIN", "kind": "menu", "title": "ブレーキインジケータ", "settings": true, "items": [["text", "BRAKE_DIAG", "dummy2 / statusBrakingDriver"]]}],
   "settings": [
-    {"key": "display", "type": "bool", "label": "メーターに表示", "default": false},
-    {"key": "levels", "type": "bool", "label": "相対レベルを表示（試験用）", "default": false},
-    {"key": "debug", "type": "bool", "label": "信号ログを記録（停車時用）", "default": false}
+    {"key": "display", "type": "bool", "label": "メーターに表示", "default": false, "reset": "0.2.0"},
+    {"key": "panel", "type": "bool", "label": "地図外に表示（ACC用・試験用）", "default": false, "reset": "0.2.0"},
+    {"key": "levels", "type": "bool", "label": "相対レベルを表示（試験用）", "default": false, "reset": "0.2.0"},
+    {"key": "debug", "type": "bool", "label": "信号ログを記録（停車時用）", "default": false, "reset": "0.2.0"}
   ]
 }

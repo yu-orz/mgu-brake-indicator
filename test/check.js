@@ -3,7 +3,7 @@
 const assert = require('assert');
 const EventEmitter = require('events');
 const { start } = require('../apps/yuorz_brake_indicator/controller');
-const { sources, decoder, state, layer, pixels } = require('../apps/yuorz_brake_indicator/indicator');
+const { sources, decoder, detector, layer, panel, pixels } = require('../apps/yuorz_brake_indicator/indicator');
 const spec = require('../apps/yuorz_brake_indicator/app.json');
 
 const configs = {};
@@ -23,11 +23,28 @@ for (const v of [1, true, undefined, null, '42']) assert.strictEqual(sw(v), null
 assert.deepStrictEqual([16, 17, 19, 23, 24, 25, 27, 31].map(level), [0, 1, 2, 3, 0, 1, 2, 3]);
 for (const v of [18, 20, 15, 32, 63, '17', 17.5]) assert.strictEqual(level(v), null);
 assert.throws(() => decoder(sources[1], { fields: {} }));
-const samples = [{ value: true, time: 0 }, { value: 3, time: 0 }];
-assert.strictEqual(state(samples, 499, true), 3);
-assert.strictEqual(state(samples, 500, true), -1);
-assert.strictEqual(state(samples, 1000, true), null);
-assert.strictEqual(state([], 0, true), null);
+assert(spec.settings.every(s => s.default === false));
+assert.strictEqual(spec.startType, 'manually');
+const brake = detector();
+const put = (i, value, time) => brake.update(i, { value, time }, time);
+assert.strictEqual(brake.read(0).value, null);
+put(0, true, 0);
+put(1, 3, 0);
+assert.strictEqual(brake.read(99).value, null);
+assert.strictEqual(brake.read(100).value, 3);
+assert.strictEqual(put(1, 1, 110).value, 1);
+assert.strictEqual(put(1, 0, 120).value, null);
+put(1, 2, 121);
+assert.strictEqual(brake.read(220).value, null);
+assert.strictEqual(brake.read(221).value, 2);
+put(1, 2, 490);
+assert.strictEqual(brake.read(499).value, 2);
+assert.strictEqual(brake.read(500).value, null);
+put(0, true, 501);
+assert.strictEqual(brake.read(601).value, 2);
+assert.strictEqual(put(1, 2, 990).value, null); // stale gap between ticks
+assert.strictEqual(put(0, false, 991).reason, '不一致');
+assert.strictEqual(put(1, null, 992).value, null);
 assert.strictEqual(pixels(3).length, layer.w * layer.h * 4);
 assert.strictEqual(pixels(3)[3], 0);
 
@@ -36,13 +53,16 @@ async function integration() {
     let time = 0, shutdown = 0, refresh, visible = false, image;
     const flags = { display: false, levels: false, debug: false };
     const cr = new EventEmitter();
-    cr.image = opts => { assert.strictEqual(opts.target, 'map'); return 1; };
+    let layout, paints = 0, line;
+    cr.image = opts => { layout = opts; return 1; };
+    cr.drop = () => { assert(!visible); layout = null; };
     cr.set = (ref, opts) => { visible = opts.visible; };
-    cr.pixels = (ref, rect, data) => { image = data; };
+    cr.pixels = (ref, rect, data) => { image = data; paints++; };
     cr.connect = () => { cr.ready = true; cr.emit('ready'); };
     cr.close = () => { cr.ready = false; };
     const app = start({
         spec,
+        ui: { text: (id, text) => { assert.strictEqual(id, 'BRAKE_DIAG'); line = text; } },
         settings: { get: key => flags[key], onChange: fn => { refresh = fn; } },
         log: { info: s => logs.push(s), warn: s => { throw Error(s); } },
         signals: {
@@ -56,36 +76,84 @@ async function integration() {
     }, cr, () => time);
     try {
         await Promise.resolve();
-        listeners.InformationVehicleDrive({ dummy2: 42 });
-        refresh();
+        const bls = dummy2 => listeners.InformationVehicleDrive({ dummy2 });
+        const dsc = statusBrakingDriver => listeners.StabilizationManagement({ statusBrakingDriver });
+        const tick = ms => { time += ms; refresh(); };
+        bls(42);
+        tick(200);
         assert(!visible && !cr.ready && !logs.length);
+        assert(line.includes('BLS 42 / DSC -') && line.includes('未受信'));
         flags.display = true;
         refresh();
+        assert.deepStrictEqual(layout, layer);
+        assert(!visible);
+        dsc(16); // BLS alone, e.g. automated braking
+        tick(200);
+        assert(!visible && line.includes('不一致'));
+        flags.debug = true;
+        bls(42);
+        dsc(19);
+        tick(99);
+        assert(!visible);
+        tick(1);
         assert(visible);
         assert.deepStrictEqual(image, pixels(-1));
-        flags.debug = flags.levels = true;
-        listeners.StabilizationManagement({ statusBrakingDriver: 19 });
-        listeners.InformationVehicleDrive({ dummy2: 42 });
-        refresh();
-        assert.strictEqual(logs.length, 2);
+        flags.levels = true;
+        cr.emit('target', 'map', 'waiting', 'stock', 'yield');
+        cr.emit('layer', 1, 'waiting', 'target');
+        tick(100);
+        assert(line.includes('42 / DSC 19') && line.includes('踏込') && line.includes('waiting/waiting'));
+        assert(logs.some(s => s.includes('reason=yield')));
         assert.deepStrictEqual(image, pixels(2));
-        listeners.InformationVehicleDrive({ dummy2: 17 });
-        refresh();
+        const count = paints;
+        cr.emit('target', 'map', 'shown');
+        tick(10);
+        assert.strictEqual(paints, count + 1);
+        bls(17);
+        assert(!visible);
+        tick(100);
+        assert(!visible);
+        dsc(24);
+        tick(100);
+        assert(visible);
         assert.deepStrictEqual(image, pixels(0));
-        listeners.InformationVehicleDrive({ dummy2: 42 });
-        refresh();
-        assert.deepStrictEqual(image, pixels(-1));
+        dsc(63);
+        assert(!visible);
+        tick(200);
+        assert(line.includes('63!') && line.includes('無効'));
+        flags.panel = true;
+        bls(42);
+        dsc(25);
+        tick(100);
+        assert.deepStrictEqual(layout, panel);
+        assert(!layout.contend && !layout.exclusive && visible);
+        assert.deepStrictEqual(image, pixels(1));
+        cr.ready = false;
+        cr.emit('disconnected');
+        assert(!visible);
+        cr.connect();
+        assert(visible);
+        const before = paints;
+        tick(300);
+        bls(42);
+        dsc(25);
+        tick(200);
+        assert.strictEqual(paints, before + 1);
+        lost[sources[1].iface]();
+        assert(!visible);
+        dsc(25);
+        tick(100);
+        assert(visible);
         lost[sources[0].iface]();
         assert(!visible);
-        listeners.InformationVehicleDrive({ dummy2: 42 });
-        refresh();
+        bls(42);
+        tick(100);
         assert(visible);
-        time = 1000;
-        refresh();
-        assert(!visible);
+        tick(300);
+        assert(!visible && line.includes('期限切れ'));
         flags.display = false;
         refresh();
-        assert(!cr.ready);
+        assert(!cr.ready && !layout);
     } finally { await app.stop(); }
     assert.strictEqual(shutdown, 2);
 }

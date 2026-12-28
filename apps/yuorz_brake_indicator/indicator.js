@@ -30,19 +30,62 @@ function decoder(source, config) {
     };
 }
 
-// null = hide, 0 = released, -1 = switch only, 1..3 = relative stage.
-function state(samples, now, levels) {
-    const sw = samples[0], stage = samples[1];
-    if (!sw || now - sw.time >= 1000 || sw.value === null) return null;
-    if (!sw.value) return 0;
-    if (levels && stage && stage.value > 0 && now - stage.time < 500) return stage.value;
-    return -1;
+const FRESH_MS = 500;
+const DEBOUNCE_MS = 100;
+
+function quality(sample, now) {
+    if (!sample) return '未受信';
+    const age = now - sample.time;
+    if (!(age >= 0 && age < FRESH_MS)) return '期限切れ';
+    return sample.value === null ? '無効' : '';
+}
+
+// Re-evaluate before replacing a sample too: a gap can span the expiry
+// boundary between timer ticks. Never latch an old decision during a change.
+function detector() {
+    const samples = [null, null];
+    let candidate = null, since;
+    function read(now) {
+        const errors = samples.map(s => quality(s, now));
+        let reason = errors[0] ? 'BLS' + errors[0] : errors[1] ? 'DSC' + errors[1] : '';
+        if (!reason && samples[0].value !== (samples[1].value > 0)) reason = '不一致';
+        if (reason) {
+            candidate = null;
+            return { value: null, reason };
+        }
+        const pressed = samples[0].value;
+        if (candidate !== pressed) {
+            candidate = pressed;
+            since = now;
+        }
+        if (now - since < DEBOUNCE_MS) return { value: null, reason: '確認中' };
+        return { value: samples[1].value, reason: pressed ? '踏込' : '解放' };
+    }
+    function update(i, sample, now) {
+        read(now);
+        samples[i] = sample;
+        return read(now);
+    }
+    return { samples, read, update };
+}
+
+function diagnostic(samples, now, result) {
+    const values = samples.map(s => {
+        if (!s) return '-';
+        const raw = typeof s.raw === 'string' ? s.raw.slice(0, 32)
+            : typeof s.raw === 'number' ? String(s.raw) : '?';
+        return raw + (quality(s, now) ? '!' : '');
+    });
+    return 'BLS ' + values[0] + ' / DSC ' + values[1] + '  ' + result.reason;
 }
 
 const layer = {
-    target: 'map', klass: 'overlay', x: 210, y: 396, w: 112, h: 26,
+    target: 'map', klass: 'overlay', z: 20, x: 210, y: 396, w: 112, h: 26,
     visible: false, exclusive: false, contend: false
 };
+
+// Within Cluster+'s compact ICE brake rail. Never take over a stock slot.
+const panel = Object.assign({}, layer, { target: 'panel', z: 13, x: 1257, y: 609 });
 
 function pixels(value) {
     const rgba = Buffer.alloc(layer.w * layer.h * 4);
@@ -69,4 +112,4 @@ function pixels(value) {
     return rgba;
 }
 
-module.exports = { sources, decoder, state, layer, pixels };
+module.exports = { sources, decoder, detector, diagnostic, layer, panel, pixels };

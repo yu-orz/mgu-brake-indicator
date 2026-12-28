@@ -36,6 +36,24 @@ with tempfile.TemporaryDirectory() as tmp:
         assert pkg['name'] == spec['id'] and pkg['version'] == spec['version']
         assert 'package/' + pkg['main'] in names
         assert spec['title'] in str(read('rhmiData/variantGroups/Common/texts/ja_JP.json'))
+        runtime = read('javascript/kit/app-spec.json')
+        assert runtime['settings'] == spec['settings']
+        # Simulate an upgrade with all old switches on, then a normal restart.
+        (work / 'settings.json').write_text(json.dumps(dict(display=True, levels=True, debug=True)))
+        subprocess.run(['node', '-e', '''
+            const assert = require('assert');
+            const { Settings } = require('./vendor/mgu-kit/runtime/mgu');
+            const schema = JSON.parse(process.argv[1]);
+            const open = () => new Settings(schema, process.cwd());
+            const prefs = open();
+            for (const item of schema) assert.strictEqual(prefs.get(item.key), false);
+            prefs.set('display', true, 'user');
+            assert.strictEqual(open().get('display'), true);
+        ''', json.dumps(runtime['settings'])], cwd=work, check=True)
+        ui = read('rhmiData/uiDescriptions/ID7/uiDescription.json')
+        main = next(c for c in ui['containers'].values() if c['name'] == 'MAIN')
+        controls = {c['name']: c['type'] for c in main['components'].values()}
+        assert controls['BRAKE_DIAG'] == 'label' and controls['SET_PANEL'] == 'checkBox'
         proxies = read('manifest.json')['proxies']
         for iface, fields in spec['signals'].items():
             assert proxies[iface] == {'attributes': {f: 's' for f in fields if not f.startswith('_')},
