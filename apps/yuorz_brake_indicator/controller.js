@@ -1,7 +1,7 @@
 'use strict';
 
 const { ClusterRender } = require('./cluster_render_client');
-const { sources, decoder, detector, diagnostic, layer, panel, pixels } = require('./indicator');
+const { sources, decoder, detector, diagnostic, layer, mapRight, panel, panelRight, pixels } = require('./indicator');
 
 function nowMs() {
     const t = process.hrtime();
@@ -17,7 +17,10 @@ function start({ ui, signals, settings, log, spec }, renderer, clock) {
     let targetState = '-', layerState = '-', repaint = false;
 
     function hide() {
-        if (shown !== null) cr.set(ref, { visible: false });
+        // Drop immediately so the renderer cannot fade or replay a stale lamp.
+        if (ref) cr.drop(ref);
+        ref = null;
+        layerState = '-';
         shown = null;
     }
 
@@ -25,28 +28,26 @@ function start({ ui, signals, settings, log, spec }, renderer, clock) {
         if (stopped) return;
         const time = now();
         const result = brake.read(time);
-        const requested = settings.get('display') === true ?
-            (settings.get('panel') === true ? panel : layer) : null;
+        const right = settings.get('right') === true;
+        const position = settings.get('panel') === true ?
+            (right ? panelRight : panel) : (right ? mapRight : layer);
+        const requested = settings.get('display') === true ? position : null;
         if (requested !== layout) {
-            if (layout) {
-                hide();
-                cr.drop(ref);
-                cr.close();
-            }
+            const previous = layout;
+            hide();
             layout = requested;
-            targetState = layerState = '-';
-            if (layout) {
-                ref = cr.image(Object.assign({}, layout));
-                cr.connect();
-            }
+            targetState = '-';
+            if (!layout) cr.close();
+            else if (!previous) cr.connect();
         }
         if (layout && cr.ready) {
-            const next = result.value > 0 && settings.get('levels') !== true ? -1 : result.value;
-            if (next === null) hide();
+            const next = result.value;
+            if (!(next > 0)) hide();
             else if (next !== shown || repaint || time - lastPaint >= 500) {
+                if (!ref) ref = cr.image(Object.assign({}, layout));
                 repaint = false;
                 lastPaint = time;
-                if (cr.pixels(ref, null, pixels(next)) === false) hide();
+                if (!ref || cr.pixels(ref, null, pixels(next)) === false) hide();
                 else {
                     if (shown === null) cr.set(ref, { visible: true });
                     shown = next;
@@ -103,7 +104,7 @@ function start({ ui, signals, settings, log, spec }, renderer, clock) {
             const raw = payload && typeof payload === 'object' ? payload[member] : undefined;
             const time = now(), value = decode(raw);
             const result = brake.update(i, { time, value, raw }, time);
-            if (result.value === null) hide();
+            if (!(result.value > 0)) hide();
             if (settings.get('debug') === true && (lastLog[i] === undefined || time - lastLog[i] >= 200)) {
                 const printable = typeof raw === 'number' || typeof raw === 'string' ? JSON.stringify(raw).slice(0, 80) : '?';
                 log.info(name + ' raw=' + printable + ' decoded=' + value);
@@ -128,6 +129,7 @@ function start({ ui, signals, settings, log, spec }, renderer, clock) {
     return { stop() {
         stopped = true;
         clearInterval(timer);
+        hide();
         cr.close();
         return Promise.all(subs.map(sub => sub.shutdown()));
     } };

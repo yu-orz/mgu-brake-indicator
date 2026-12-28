@@ -79,37 +79,38 @@ function diagnostic(samples, now, result) {
     return 'BLS ' + values[0] + ' / DSC ' + values[1] + '  ' + result.reason;
 }
 
+// Cluster+ MAP_LEFT/RIGHT_RECT and CORNER_LEFT/RIGHT_BASE (ID7).
+// Keep clear of MAP_SPEED_RECT (ends at x=220) and the central route.
 const layer = {
-    target: 'map', klass: 'overlay', z: 20, x: 210, y: 396, w: 112, h: 26,
+    target: 'map', klass: 'overlay', z: 20, x: 264, y: 406, w: 64, h: 16,
     visible: false, exclusive: false, contend: false
 };
-
-// Within Cluster+'s compact ICE brake rail. Never take over a stock slot.
-const panel = Object.assign({}, layer, { target: 'panel', z: 13, x: 1257, y: 609 });
+const mapRight = Object.assign({}, layer, { x: 720 });
+const panel = Object.assign({}, layer, { target: 'panel', z: 12, x: 34, y: 668 });
+const panelRight = Object.assign({}, panel, { x: 1832, y: 670 });
 
 function pixels(value) {
     const rgba = Buffer.alloc(layer.w * layer.h * 4);
-    const active = 0x54e6e0ff, dim = 0x88949fff, edge = 0x10202aff;
+    if (!Number.isInteger(value) || value < 1 || value > 3) return rgba;
+    const red = 0xff3838ff, edge = 0x101820ff;
     function dot(x, y, color) {
         rgba.writeUInt32BE(color, (y * layer.w + x) * 4);
     }
-    for (let y = 2; y <= 23; y++) {
-        for (let x = 2; x <= 23; x++) {
-            const r = Math.hypot(x - 12.5, y - 12.5);
-            if (r < 10) dot(x, y, r >= 8 ? edge : value ? active : r >= 6 ? dim : edge);
+    for (let y = 2; y < 14; y++) {
+        for (let x = 2; x < 14; x++) {
+            const r = Math.hypot(x - 7.5, y - 7.5);
+            if (r < 6) dot(x, y, r < 5 ? red : edge);
         }
     }
-    if (value !== -1) {
-        for (let i = 0; i < 3; i++) {
-            for (let y = 6; y < 20; y++) {
-                for (let x = 0; x < 25; x++) {
-                    const border = x < 2 || x >= 23 || y < 8 || y >= 18;
-                    dot(29 + 28 * i + x, y, border ? edge : i < value ? active : dim);
-                }
+    for (let i = 0; i < 3; i++) {
+        for (let y = 4; y < 12; y++) {
+            for (let x = 0; x < 14; x++) {
+                const border = x === 0 || x === 13 || y === 4 || y === 11;
+                dot(17 + 16 * i + x, y, border ? edge : i < value ? red : 0x53606cff);
             }
         }
     }
     return rgba;
 }
 
-module.exports = { sources, decoder, detector, diagnostic, layer, panel, pixels };
+module.exports = { sources, decoder, detector, diagnostic, layer, mapRight, panel, panelRight, pixels };

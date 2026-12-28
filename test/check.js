@@ -3,7 +3,7 @@
 const assert = require('assert');
 const EventEmitter = require('events');
 const { start } = require('../apps/yuorz_brake_indicator/controller');
-const { sources, decoder, detector, layer, panel, pixels } = require('../apps/yuorz_brake_indicator/indicator');
+const { sources, decoder, detector, layer, mapRight, panel, panelRight, pixels } = require('../apps/yuorz_brake_indicator/indicator');
 const spec = require('../apps/yuorz_brake_indicator/app.json');
 
 const configs = {};
@@ -48,14 +48,29 @@ assert.strictEqual(put(1, null, 992).value, null);
 assert.strictEqual(pixels(3).length, layer.w * layer.h * 4);
 assert.strictEqual(pixels(3)[3], 0);
 
+for (const value of [null, -1, 0, 4]) assert(pixels(value).every(byte => !byte));
+for (const value of [1, 2, 3]) {
+    const image = pixels(value);
+    const color = x => image.readUInt32BE((8 * layer.w + x) * 4);
+    assert.strictEqual(color(8), 0xff3838ff);
+    for (let i = 0; i < 3; i++) assert.strictEqual(color(24 + 16 * i) === color(8), i < value);
+}
+for (const [rect, left, top, end, bottom] of [
+    [layer, 220, 380, 368, 448], [mapRight, 680, 374, 908, 448],
+    [panel, 8, 643, 124, 709], [panelRight, 1816, 646, 1914, 712]
+]) {
+    assert(rect.x >= left && rect.y >= top && rect.x + rect.w <= end && rect.y + rect.h <= bottom);
+    assert(!rect.visible && !rect.exclusive && !rect.contend);
+}
+
 async function integration() {
     const listeners = {}, lost = {}, logs = [];
     let time = 0, shutdown = 0, refresh, visible = false, image;
-    const flags = { display: false, levels: false, debug: false };
+    const flags = { display: false, right: false, debug: false };
     const cr = new EventEmitter();
     let layout, paints = 0, line;
-    cr.image = opts => { layout = opts; return 1; };
-    cr.drop = () => { assert(!visible); layout = null; };
+    cr.image = opts => { assert(!layout); layout = opts; return 1; };
+    cr.drop = () => { assert(layout); visible = false; layout = null; };
     cr.set = (ref, opts) => { visible = opts.visible; };
     cr.pixels = (ref, rect, data) => { image = data; paints++; };
     cr.connect = () => { cr.ready = true; cr.emit('ready'); };
@@ -85,7 +100,7 @@ async function integration() {
         assert(line.includes('BLS 42 / DSC -') && line.includes('未受信'));
         flags.display = true;
         refresh();
-        assert.deepStrictEqual(layout, layer);
+        assert(!layout && !paints);
         assert(!visible);
         dsc(16); // BLS alone, e.g. automated braking
         tick(200);
@@ -97,8 +112,8 @@ async function integration() {
         assert(!visible);
         tick(1);
         assert(visible);
-        assert.deepStrictEqual(image, pixels(-1));
-        flags.levels = true;
+        assert.deepStrictEqual(layout, layer);
+        assert.deepStrictEqual(image, pixels(2));
         cr.emit('target', 'map', 'waiting', 'stock', 'yield');
         cr.emit('layer', 1, 'waiting', 'target');
         tick(100);
@@ -109,14 +124,21 @@ async function integration() {
         cr.emit('target', 'map', 'shown');
         tick(10);
         assert.strictEqual(paints, count + 1);
+        flags.right = true;
+        dsc(23);
+        refresh();
+        assert.deepStrictEqual(layout, mapRight);
+        assert.deepStrictEqual(image, pixels(3));
+        const pressedPaints = paints;
         bls(17);
         assert(!visible);
         tick(100);
         assert(!visible);
         dsc(24);
         tick(100);
-        assert(visible);
-        assert.deepStrictEqual(image, pixels(0));
+        assert(!visible && !layout);
+        assert.strictEqual(paints, pressedPaints);
+        flags.right = false;
         dsc(63);
         assert(!visible);
         tick(200);
@@ -128,16 +150,24 @@ async function integration() {
         assert.deepStrictEqual(layout, panel);
         assert(!layout.contend && !layout.exclusive && visible);
         assert.deepStrictEqual(image, pixels(1));
+        flags.right = true;
+        refresh();
+        assert.deepStrictEqual(layout, panelRight);
+        dsc(63);
+        assert(!visible && !layout);
+        dsc(25);
+        tick(100);
+        assert(visible);
         cr.ready = false;
         cr.emit('disconnected');
         assert(!visible);
         cr.connect();
         assert(visible);
         const before = paints;
-        tick(300);
+        tick(200);
         bls(42);
         dsc(25);
-        tick(200);
+        tick(300);
         assert.strictEqual(paints, before + 1);
         lost[sources[1].iface]();
         assert(!visible);

@@ -2,7 +2,7 @@
   "id": "yuorz_brake_indicator",
   "title": "ブレーキインジケータ",
   "description": "2信号から推定したブレーキ操作と相対レベルを表示します。",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "vendor": "yu-orz",
   "license": "UNLICENSED",
   "loggingId": "OBI7",
@@ -22,9 +22,9 @@
   },
   "screens": [{"name": "MAIN", "kind": "menu", "title": "ブレーキインジケータ", "settings": true, "items": [["text", "BRAKE_DIAG", "dummy2 / statusBrakingDriver"]]}],
   "settings": [
-    {"key": "display", "type": "bool", "label": "メーターに表示", "default": false, "reset": "0.2.0"},
-    {"key": "panel", "type": "bool", "label": "地図外に表示（ACC用・試験用）", "default": false, "reset": "0.2.0"},
-    {"key": "levels", "type": "bool", "label": "相対レベルを表示（試験用）", "default": false, "reset": "0.2.0"},
-    {"key": "debug", "type": "bool", "label": "信号ログを記録（停車時用）", "default": false, "reset": "0.2.0"}
+    {"key": "display", "type": "bool", "label": "メーターに表示", "default": false, "reset": "0.3.0"},
+    {"key": "panel", "type": "bool", "label": "地図外に表示（試験用）", "default": false, "reset": "0.3.0"},
+    {"key": "right", "type": "bool", "label": "右下に表示（オフで左下）", "default": false, "reset": "0.3.0"},
+    {"key": "debug", "type": "bool", "label": "信号ログを記録（停車時用）", "default": false, "reset": "0.3.0"}
   ]
 }
