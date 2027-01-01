@@ -494,7 +494,7 @@ async function uploadTests() {
         assert.strictEqual(payload.records[3].signals.BLS.raw, 'BLS_MINUS_BETAETIGUNG');
         assert.strictEqual(payload.records[3].signals.XCC.raw, null);
         await click.BTN_SEND();
-        assert(text.RESULT.includes(spec.id + '.log') && text.RESULT.includes('URL を編集'));
+        assert(text.RESULT.includes(spec.id + '.log') && text.RESULT.includes('サーバーとペアリング') && text.RESULT.includes('停車中のみ'));
         prefs.uploadUrl = 'http://a.b';
         await click.BTN_SEND();
         assert(text.RESULT.includes('HTTPS') && !calls);
@@ -507,6 +507,7 @@ async function uploadTests() {
         click.CHAR_1();
         click.SAVE_URL();
         assert.strictEqual(prefs.uploadUrl, 'https://a.b');
+        assert.strictEqual(text.DESTINATION, '設定済み（a.b）');
         await Promise.all([click.BTN_SEND(), click.BTN_SEND()]);
         assert.strictEqual(calls, 1);
         assert(text.RESULT.includes('失敗'));
@@ -523,4 +524,130 @@ async function uploadTests() {
     }
 }
 
-integration().then(uploadTests).then(() => console.log('OK')).catch(e => { console.error(e); process.exitCode = 1; });
+async function pairingTests() {
+    const { wireSettings } = require('../apps/yuorz_brake_indicator/settings');
+    const host = 'https://mgu-debug.p-yamasoft.jp';
+    const ingest = host + '/ingest/brake/DUMMY_TEST_TOKEN';
+    const start = { ok: true, pairing_id: 'dummy-id', code: '012345', expires_in: 15 };
+    const pending = { ok: true, status: 'pending' };
+    const approved = { ok: true, status: 'approved', ingest_url: ingest };
+    const click = {}, text = {}, writes = [], calls = [], waits = [];
+    let time = 0, replies = [], sends = 0;
+    const ui = {
+        text: (id, value) => { text[id] = value; },
+        onClick: (id, fn) => { click[id] = fn; },
+        open() {}
+    };
+    const settings = {
+        get: () => writes.length ? writes[writes.length - 1][1] : 'https://example.org/manual/path',
+        set: (key, value, source) => writes.push([key, value, source])
+    };
+    wireSettings({ ui, settings }, () => '{}', async () => { sends++; }, {
+        now: () => time,
+        delay: async ms => { waits.push(ms); time += ms; },
+        postJson: async (url, body) => {
+            calls.push([url.href, JSON.parse(body), text.RESULT]);
+            const reply = replies.shift();
+            if (reply instanceof Error) throw reply;
+            return reply;
+        }
+    });
+    assert.strictEqual(text.DESTINATION, '設定済み（example.org）');
+    for (const bad of [null, new Error('network'), Object.assign({}, start, { code: '12345' }),
+        Object.assign({}, start, { code: 123456 }), Object.assign({}, start, { pairing_id: 'x'.repeat(129) })]) {
+        replies = [bad];
+        await click.BTN_PAIR();
+        assert(text.RESULT.includes('ペアリング失敗') && text.RESULT.includes('もう一度'));
+    }
+    assert.strictEqual(waits.length, 0);
+    for (const reply of [null, { ok: true, status: 'expired' }, { ok: false, status: 'pending' }]) {
+        replies = [start, reply];
+        await click.BTN_PAIR();
+        assert(text.RESULT.includes('期限切れ'));
+        assert.strictEqual(replies.length, 0);
+    }
+    for (const url of ['https://example.org/ingest/brake/DUMMY_TEST_TOKEN', host + '/ingest/other/DUMMY_TEST_TOKEN',
+        host + '/ingest/brake/../other', host + '/ingest/brake/DUMMY_TEST_TOKEN?x']) {
+        replies = [start, Object.assign({}, approved, { ingest_url: url })];
+        await click.BTN_PAIR();
+        assert(text.RESULT.includes('失敗'));
+    }
+    time = 0;
+    replies = [Object.assign({}, start, { expires_in: 7 }), new Error('network'), pending, approved];
+    await click.BTN_PAIR();
+    assert.strictEqual(time, 7000);
+    assert(text.RESULT.includes('期限切れ'));
+    for (const seconds of [0, 600, 'invalid', undefined]) {
+        time = 0;
+        replies = [Object.assign({}, start, { expires_in: seconds })].concat(Array(100).fill(pending));
+        await click.BTN_PAIR();
+        assert.strictEqual(time, seconds === 0 ? 1000 : 300000);
+        assert(text.RESULT.includes('期限切れ'));
+    }
+    assert.strictEqual(writes.length, 0);
+    assert.strictEqual(text.DESTINATION, '設定済み（example.org）');
+
+    waits.length = calls.length = 0;
+    replies = [start, pending, new Error('network'), approved];
+    await Promise.all([click.BTN_PAIR(), click.BTN_PAIR(), click.BTN_SEND()]);
+    assert.strictEqual(sends, 0);
+    const prompt = 'スマホで mgu-debug.p-yamasoft.jp/pair を開き、コード 012345 を入力してください';
+    const poll = [host + '/pair/poll', { pairing_id: 'dummy-id' }, prompt];
+    assert.deepStrictEqual(calls, [[host + '/pair/start', { app: 'brake' }, 'ペアリング開始中…'], poll, poll, poll]);
+    assert.deepStrictEqual(waits, [3000, 3000, 3000]);
+    assert.deepStrictEqual(writes, [['uploadUrl', ingest, 'user']]);
+    assert.strictEqual(text.RESULT, 'ペアリング完了');
+    assert.strictEqual(text.DESTINATION, '設定済み（mgu-debug.p-yamasoft.jp）');
+    click.BTN_URL();
+    assert.strictEqual(text.DRAFT, 'https://');
+}
+
+async function postJsonTests() {
+    const { postJson, endpoint } = require('../apps/yuorz_brake_indicator/settings');
+    const https = require('https'), original = https.request, originalTimer = global.setTimeout;
+    const url = endpoint('https://mgu-debug.p-yamasoft.jp/pair/start');
+    const body = JSON.stringify({ app: 'brake' });
+    let status = 200, chunks = ['{"ok":', 'true}'], timeout, destroyed;
+    try {
+        global.setTimeout = (fn, ms) => {
+            timeout = ms;
+            return originalTimer(fn, ms);
+        };
+        https.request = (opts, cb) => {
+            assert.strictEqual(opts.hostname, url.hostname);
+            assert.strictEqual(opts.path, url.pathname);
+            assert.strictEqual(opts.method, 'POST');
+            assert.strictEqual(opts.rejectUnauthorized, true);
+            assert.strictEqual(opts.headers['Content-Type'], 'application/json');
+            assert.strictEqual(opts.headers['Content-Length'], Buffer.byteLength(body));
+            const req = new EventEmitter();
+            req.end = value => {
+                assert.strictEqual(value, body);
+                const res = new EventEmitter();
+                res.statusCode = status;
+                res.destroy = () => { destroyed = true; };
+                destroyed = false;
+                cb(res);
+                for (const chunk of chunks) if (!destroyed) res.emit('data', Buffer.from(chunk));
+                if (!destroyed) res.emit('end');
+            };
+            return req;
+        };
+        assert.deepStrictEqual(await postJson(url, body), { ok: true });
+        assert.strictEqual(timeout, 10000);
+        status = 403;
+        assert.strictEqual(await postJson(url, body), null);
+        status = 200;
+        chunks = ['{'];
+        assert.strictEqual(await postJson(url, body), null);
+        chunks = [' '.repeat(16384), '{}'];
+        assert.strictEqual(await postJson(url, body), null);
+        assert(destroyed);
+    } finally {
+        https.request = original;
+        global.setTimeout = originalTimer;
+    }
+}
+
+integration().then(uploadTests).then(pairingTests).then(postJsonTests)
+    .then(() => console.log('OK')).catch(e => { console.error(e); process.exitCode = 1; });

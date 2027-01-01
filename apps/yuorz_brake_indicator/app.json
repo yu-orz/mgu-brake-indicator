@@ -2,7 +2,7 @@
   "id": "yuorz_brake_indicator",
   "title": "ブレーキインジケータ",
   "description": "ブレーキ操作とACC減速の推定結果、総走行距離と起動・経過時間を表示します。",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "vendor": "yu-orz",
   "license": "UNLICENSED",
   "loggingId": "OBI7",
@@ -39,6 +39,7 @@
       "items": [["text", "BRAKE_DIAG", "BLS / DSC / XCC / AX"]],
       "settings": [
         "display", "hud", "trip", "auto", "panel", "right", "debug",
+        ["button", "BTN_PAIR", "サーバーとペアリング"],
         ["button", "BTN_URL", "送信先 URL を編集"],
         ["text3", "DESTINATION", "未設定"],
         ["button", "BTN_SEND", "デバッグログを送信"],
@@ -58,13 +59,13 @@
     }
   ],
   "settings": [
-    {"key": "display", "type": "bool", "label": "メーターに表示", "default": false, "reset": "0.6.0"},
-    {"key": "hud", "type": "bool", "label": "HUDに表示（メーターより優先）", "default": false, "reset": "0.6.0"},
-    {"key": "trip", "type": "bool", "label": "総走行距離・起動時刻・経過時間", "default": false, "reset": "0.6.0"},
-    {"key": "auto", "type": "bool", "label": "ACC減速も表示（推定）", "default": false, "reset": "0.6.0"},
-    {"key": "panel", "type": "bool", "label": "地図外に表示（試験用）", "default": false, "reset": "0.6.0"},
-    {"key": "right", "type": "bool", "label": "右下に表示（オフで左下）", "default": false, "reset": "0.6.0"},
-    {"key": "debug", "type": "bool", "label": "信号ログを記録（停車時用）", "default": false, "reset": "0.6.0"},
-    {"key": "uploadUrl", "type": "string", "hidden": true, "default": "", "reset": "0.6.0"}
+    {"key": "display", "type": "bool", "label": "メーターに表示", "default": false, "reset": "0.6.1"},
+    {"key": "hud", "type": "bool", "label": "HUDに表示（メーターより優先）", "default": false, "reset": "0.6.1"},
+    {"key": "trip", "type": "bool", "label": "総走行距離・起動時刻・経過時間", "default": false, "reset": "0.6.1"},
+    {"key": "auto", "type": "bool", "label": "ACC減速も表示（推定）", "default": false, "reset": "0.6.1"},
+    {"key": "panel", "type": "bool", "label": "地図外に表示（試験用）", "default": false, "reset": "0.6.1"},
+    {"key": "right", "type": "bool", "label": "右下に表示（オフで左下）", "default": false, "reset": "0.6.1"},
+    {"key": "debug", "type": "bool", "label": "信号ログを記録（停車時用）", "default": false, "reset": "0.6.1"},
+    {"key": "uploadUrl", "type": "string", "hidden": true, "default": "", "reset": "0.6.1"}
   ]
 }
