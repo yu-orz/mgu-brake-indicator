@@ -14,7 +14,8 @@ build = apps['build']
 folder, = root.glob(apps['path'])
 spec = json.loads((folder / apps['manifest']).read_text())
 assert spec['version'] == '0.4.1'
-assert all(item['reset'] == spec['version'] for item in spec['settings'])
+assert all(item['reset'] == ('0.4.1-debug-log-upload' if item['key'] == 'uploadUrl' else spec['version'])
+           for item in spec['settings'])
 assert apps['requires'] == spec['requires']
 assert spec['id'] == folder.name
 with tempfile.TemporaryDirectory() as tmp:

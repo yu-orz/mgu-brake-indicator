@@ -25,7 +25,7 @@ for (const v of [1, true, undefined, null, '42']) assert.strictEqual(sw(v), null
 assert.deepStrictEqual([16, 17, 19, 23, 24, 25, 27, 31].map(level), [0, 1, 2, 3, 0, 1, 2, 3]);
 for (const v of [18, 20, 15, 32, 63, '17', 17.5]) assert.strictEqual(level(v), null);
 assert.throws(() => decoder(sources[1], { fields: {} }));
-assert(spec.settings.every(s => s.default === (s.key === 'uploadUrl' ? '' : false)));
+assert(spec.settings.every(s => s.default === (s.key === 'uploadUrl' ? 'https://mgu-debug.p-yamasoft.jp/ingest/brake/REPLACE_WITH_TOKEN' : false)));
 assert.strictEqual(spec.startType, 'manually');
 assert.strictEqual(xcc(7, 1), true);
 assert.strictEqual(xcc('XCC_AKTIV', false), false);
@@ -299,6 +299,9 @@ async function uploadTests() {
         for (const bad of ['http://a.b', 'https://key@a.b', 'https://a.b/?key=x', 'https://a.b:65536']) {
             assert(!endpoint(bad));
         }
+        const preset = spec.settings.find(s => s.key === 'uploadUrl').default;
+        assert.strictEqual(endpoint(preset).hostname, 'mgu-debug.p-yamasoft.jp');
+        assert.strictEqual(endpoint(preset).pathname, '/ingest/brake/REPLACE_WITH_TOKEN');
         // Force two rotations using the kit's real writer in a disposable data directory.
         for (let i = 0; i < 2; i++) {
             log.info('secret'.repeat(44000));

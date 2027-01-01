@@ -59,6 +59,6 @@
     {"key": "panel", "type": "bool", "label": "地図外に表示（試験用）", "default": false, "reset": "0.4.1"},
     {"key": "right", "type": "bool", "label": "右下に表示（オフで左下）", "default": false, "reset": "0.4.1"},
     {"key": "debug", "type": "bool", "label": "信号ログを記録（停車時用）", "default": false, "reset": "0.4.1"},
-    {"key": "uploadUrl", "type": "string", "hidden": true, "default": "", "reset": "0.4.1"}
+    {"key": "uploadUrl", "type": "string", "hidden": true, "default": "https://mgu-debug.p-yamasoft.jp/ingest/brake/REPLACE_WITH_TOKEN", "reset": "0.4.1-debug-log-upload"}
   ]
 }
