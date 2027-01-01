@@ -1,4 +1,4 @@
-cluster_render_client.js (modified to support negotiated preload)
+cluster_render_client.js (modified to support negotiated preload and frame send events)
 Copyright (C) 2026 Robert Nisipeanu, MPL-2.0
 Source: https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/redline/cluster_render_client.js
 The source is distributed in this package. See LICENSE for MPL-2.0.

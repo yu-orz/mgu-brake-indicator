@@ -257,6 +257,7 @@ class ClusterRender extends EventEmitter {
             l.dirty = [];
             l.dirtyBytes = 0;
             if (!this.sock.write(frameMessage(ref, 0, rects, px))) this.blocked = true;
+            this.emit('frameSent', ref);
         });
         for (const ref of Array.from(this.pendingFrames.keys())) {
             if (this.blocked) break;

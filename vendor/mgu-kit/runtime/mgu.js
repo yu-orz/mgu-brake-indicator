@@ -2,7 +2,7 @@
 /**
  * kit/mgu.js - Slim OAP runtime for BMW iDrive 7 MGU applications.
  *
- * Exports: { run, Settings, Ui, wireSettings, loadSpec }
+ * Exports: { run, Settings, Ui, wireSettings, loadSpec, createLogger }
  * Strict Node 8.16.2 (ES2017): zero external dependencies beyond BMW oap-sdk.
  */
 const fs = require('fs');
@@ -41,7 +41,8 @@ function createLogger(appId, dataDir, sdkLog) {
             const st = fs.existsSync(logFile) ? fs.statSync(logFile) : null;
             if (st && st.size > 256 * 1024) fs.renameSync(logFile, logFile + '.1');
             fs.appendFileSync(logFile, new Date().toISOString() + ' ' + level + ' ' + msg + '\n');
-        } catch (e) { /* read-only data dir */ }
+            return true;
+        } catch (e) { return false; }
     };
 
     if (sdkLog) {
@@ -755,4 +756,4 @@ async function runInner(impl, SPEC, DATA_DIR, OnlineApp, log, setSafeBoot, setCt
     return ctx;
 }
 
-module.exports = { run, Settings, Ui, wireSettings, loadSpec };
+module.exports = { run, Settings, Ui, wireSettings, loadSpec, createLogger };

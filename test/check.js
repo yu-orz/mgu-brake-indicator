@@ -25,7 +25,7 @@ for (const v of [1, true, undefined, null, '42']) assert.strictEqual(sw(v), null
 assert.deepStrictEqual([16, 17, 19, 23, 24, 25, 27, 31].map(level), [0, 1, 2, 3, 0, 1, 2, 3]);
 for (const v of [18, 20, 15, 32, 63, '17', 17.5]) assert.strictEqual(level(v), null);
 assert.throws(() => decoder(sources[1], { fields: {} }));
-assert(spec.settings.every(s => s.default === false));
+assert(spec.settings.every(s => s.default === (s.key === 'uploadUrl' ? '' : false)));
 assert.strictEqual(spec.startType, 'manually');
 assert.strictEqual(xcc(7, 1), true);
 assert.strictEqual(xcc('XCC_AKTIV', false), false);
@@ -65,6 +65,15 @@ assert.strictEqual(msg.preload, 1);
 assert.strictEqual(msg.guide_hold, 0);
 client._event({ ev: 'hello' });
 assert(!client.preload);
+let sentRef;
+client.on('frameSent', ref => { sentRef = ref; });
+client.sock = { write: () => true };
+client.blocked = true;
+client.pixels(id, null, pixels(2));
+assert.strictEqual(sentRef, undefined);
+client.blocked = false;
+client._pump();
+assert.strictEqual(sentRef, id);
 
 assert.strictEqual(pixels(3).length, layer.w * layer.h * 4);
 assert.strictEqual(pixels(3)[3], 0);
@@ -93,14 +102,14 @@ async function integration() {
     cr.image = opts => { assert(!layout); layout = opts; return 1; };
     cr.drop = () => { assert(layout); drops++; visible = false; layout = null; };
     cr.set = (ref, opts) => { visible = opts.visible; };
-    cr.pixels = (ref, rect, data) => { image = data; paints++; };
+    cr.pixels = (ref, rect, data) => { image = data; paints++; cr.emit('frameSent', ref); };
     cr.connect = () => { cr.ready = true; cr.emit('ready'); };
     cr.close = () => { cr.ready = false; };
     const app = start({
         spec,
-        ui: { text: (id, text) => { assert.strictEqual(id, 'BRAKE_DIAG'); line = text; } },
+        ui: { text: (id, text) => { if (id === 'BRAKE_DIAG') line = text; }, onClick() {} },
         settings: { get: key => flags[key], onChange: fn => { refresh = fn; } },
-        log: { info: s => logs.push(s), warn: s => { throw Error(s); } },
+        log: { fileLog: (level, s) => logs.push(JSON.parse(s)), warn: s => { throw Error(s); } },
         signals: {
             loadConfig: name => configs[name],
             watch: async (name, instance, handlers, log, opts) => {
@@ -132,11 +141,19 @@ async function integration() {
         dsc(19);
         assert(visible); // no tick or debounce
         assert.deepStrictEqual(image, pixels(2));
+        const pedal = logs[logs.length - 2], sent = logs[logs.length - 1];
+        assert.strictEqual(pedal.reason, '踏込');
+        assert.strictEqual(pedal.signals.BLS.raw, 42);
+        assert.strictEqual(pedal.signals.DSC.decoded, 2);
+        assert(!pedal.signals.AX.received);
+        assert.strictEqual(sent.event, 'frame');
+        assert.strictEqual(sent.decidedAtMs, pedal.atMs);
+        assert(sent.atMs >= pedal.atMs && pedal.atMs >= pedal.signals.DSC.receivedAtMs);
         cr.emit('target', 'map', 'waiting', 'stock', 'yield');
         cr.emit('layer', 1, 'waiting', 'target');
         tick(200);
         assert(line.includes('42 / DSC 19') && line.includes('踏込') && line.includes('waiting/waiting'));
-        assert(logs.some(s => s.includes('reason=yield')));
+        assert(logs.some(s => s.event === 'target' && s.reason === 'yield'));
         const count = paints;
         cr.emit('target', 'map', 'shown');
         tick(10);
@@ -207,6 +224,11 @@ async function integration() {
         assert.deepStrictEqual(image, pixels(1));
         tick(200);
         assert(line.includes('XCC 7/1 / AX 31900') && line.includes('ACC減速推定'));
+        const acc = logs.find(r => r.reason === 'ACC減速推定');
+        assert(acc.preload && acc.right && acc.target === 'panel');
+        assert(acc.signals.XCC.functionActive && acc.signals.XCC.decoded);
+        assert.strictEqual(acc.signals.AX.raw, 31900);
+        assert.strictEqual(acc.signals.AX.decoded, -1.2);
         control(false);
         assert(!visible);
         accel(32001);
@@ -237,4 +259,93 @@ async function integration() {
     assert.strictEqual(shutdown, sources.length);
 }
 
-integration().then(() => console.log('OK')).catch(e => { console.error(e); process.exitCode = 1; });
+async function uploadTests() {
+    const fs = require('fs'), path = require('path');
+    const { createLogger } = require('../vendor/mgu-kit/runtime/mgu');
+    const { debugLog } = require('../apps/yuorz_brake_indicator/debug');
+    const { wireSettings, endpoint, post } = require('../apps/yuorz_brake_indicator/settings');
+    const dataDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'brake-test-'));
+    const file = path.join(dataDir, spec.id + '.log');
+    const log = createLogger(spec.id, dataDir);
+    const trace = debugLog({ spec, dataDir, log });
+    sources.forEach((source, i) => trace.schema(i, source, configs[source.iface]));
+    const https = require('https'), original = https.request;
+    try {
+        const click = {}, text = {}, prefs = {};
+        const ui = {
+            text: (id, v) => { text[id] = v; }, onClick: (id, fn) => { click[id] = fn; },
+            open: id => assert.strictEqual(id, 'EDITOR'), close: id => assert.strictEqual(id, 'EDITOR')
+        };
+        const settings = { get: k => prefs[k], set: (k, v) => { prefs[k] = v; } };
+        let calls = 0, status = 503;
+        https.request = (opts, cb) => {
+            calls++;
+            assert.strictEqual(opts.method, 'POST');
+            assert.strictEqual(opts.hostname, 'a.b');
+            assert.strictEqual(opts.headers['Content-Type'], 'application/json');
+            assert(opts.rejectUnauthorized);
+            const req = new EventEmitter();
+            req.end = body => {
+                assert.strictEqual(body, trace.snapshot());
+                assert.strictEqual(opts.headers['Content-Length'], Buffer.byteLength(body));
+                cb({ statusCode: status, destroy() {} });
+            };
+            return req;
+        };
+        wireSettings({ ui, settings }, trace.snapshot, post);
+        assert.strictEqual(trace.snapshot(), null);
+        debugLog({ ui, log: { fileLog: () => false } }).write({ event: 'frame', atMs: 1 });
+        assert(text.RESULT.includes('保存失敗'));
+        for (const bad of ['http://a.b', 'https://key@a.b', 'https://a.b/?key=x', 'https://a.b:65536']) {
+            assert(!endpoint(bad));
+        }
+        // Force two rotations using the kit's real writer in a disposable data directory.
+        for (let i = 0; i < 2; i++) {
+            log.info('secret'.repeat(44000));
+            trace.write({ event: 'frame', atMs: i, decidedAtMs: i, value: 0 });
+        }
+        assert.deepStrictEqual(fs.readdirSync(dataDir).sort(), [spec.id + '.log', spec.id + '.log.1']);
+        log.fileLog('BRAKE1', '{');
+        log.fileLog('BRAKE1', JSON.stringify({ event: 'layer', atMs: 2, vin: 'secret', reason: 'secret' }));
+        trace.decision({ event: 'decision', atMs: 3 }, [
+            { time: 1, raw: 'BLS_MINUS_BETAETIGUNG', value: true },
+            { time: 2, raw: 19, value: 2 },
+            { time: 2, raw: 'secret', active: { key: 'secret' }, value: null }
+        ], { value: 2, reason: '踏込' }, false, 2);
+        const body = trace.snapshot(), payload = JSON.parse(body);
+        assert(!body.includes('secret') && !body.includes('vin'));
+        assert.strictEqual(payload.version, spec.version);
+        assert.deepStrictEqual(payload.records.map(r => r.atMs), [0, 1, 2, 3]);
+        assert.strictEqual(payload.records[3].signals.BLS.raw, 'BLS_MINUS_BETAETIGUNG');
+        assert.strictEqual(payload.records[3].signals.XCC.raw, null);
+        await click.BTN_SEND();
+        assert(text.RESULT.includes(spec.id + '.log') && text.RESULT.includes('URL を編集'));
+        prefs.uploadUrl = 'http://a.b';
+        await click.BTN_SEND();
+        assert(text.RESULT.includes('HTTPS') && !calls);
+        click.BTN_URL();
+        click.CHAR_0();
+        click.NEXT_GROUP();
+        click.NEXT_GROUP();
+        click.CHAR_6();
+        for (let i = 0; i < 5; i++) click.NEXT_GROUP();
+        click.CHAR_1();
+        click.SAVE_URL();
+        assert.strictEqual(prefs.uploadUrl, 'https://a.b');
+        await Promise.all([click.BTN_SEND(), click.BTN_SEND()]);
+        assert.strictEqual(calls, 1);
+        assert(text.RESULT.includes('失敗'));
+        assert.strictEqual(trace.snapshot(), body);
+        status = 204;
+        await click.BTN_SEND();
+        assert.strictEqual(calls, 2);
+        assert.strictEqual(text.RESULT, '送信完了');
+        assert.strictEqual(trace.snapshot(), body);
+    } finally {
+        https.request = original;
+        for (const name of fs.readdirSync(dataDir)) fs.unlinkSync(path.join(dataDir, name));
+        fs.rmdirSync(dataDir);
+    }
+}
+
+integration().then(uploadTests).then(() => console.log('OK')).catch(e => { console.error(e); process.exitCode = 1; });

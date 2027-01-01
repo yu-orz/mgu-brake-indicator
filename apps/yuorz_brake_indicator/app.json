@@ -2,11 +2,12 @@
   "id": "yuorz_brake_indicator",
   "title": "ブレーキインジケータ",
   "description": "ブレーキ操作とACC減速の推定結果を表示します。",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "vendor": "yu-orz",
   "license": "UNLICENSED",
   "loggingId": "OBI7",
   "startType": "manually",
+  "internet": true,
   "mguHmi": ["ID7"],
   "requires": { "cluster-render": "0.7.0" },
   "repoLink": false,
@@ -28,12 +29,36 @@
       "statusLongitudinalAccelerationMassCenter": "s"
     }
   },
-  "screens": [{"name": "MAIN", "kind": "menu", "title": "ブレーキインジケータ", "settings": true, "items": [["text", "BRAKE_DIAG", "BLS / DSC / XCC / AX"]]}],
+  "screens": [
+    {
+      "name": "MAIN", "kind": "menu", "title": "ブレーキインジケータ（停車中に操作）",
+      "items": [["text", "BRAKE_DIAG", "BLS / DSC / XCC / AX"]],
+      "settings": [
+        "display", "auto", "panel", "right", "debug",
+        ["button", "BTN_URL", "送信先 URL を編集"],
+        ["text3", "DESTINATION", "未設定"],
+        ["button", "BTN_SEND", "デバッグログを送信"],
+        ["text3", "RESULT", "送信前に送信先を確認してください"]
+      ]
+    },
+    {
+      "name": "EDITOR", "kind": "menu", "parent": "MAIN", "title": "HTTPS 送信先（認証情報は入力不可）",
+      "items": [
+        ["text3", "DRAFT", "https://"],
+        ["button", "SAVE_URL", "保存"],
+        ["button", "DELETE_CHAR", "末尾を削除"],
+        ["button", "CLEAR_URL", "クリア"],
+        ["button", "NEXT_GROUP", "文字切替"],
+        ["button", "CHAR_0", "0"], ["button", "CHAR_1", "1"], ["button", "CHAR_2", "2"], ["button", "CHAR_3", "3"], ["button", "CHAR_4", "4"], ["button", "CHAR_5", "5"], ["button", "CHAR_6", "6"], ["button", "CHAR_7", "7"], ["button", "CHAR_8", "8"], ["button", "CHAR_9", "9"]
+      ]
+    }
+  ],
   "settings": [
-    {"key": "display", "type": "bool", "label": "メーターに表示", "default": false, "reset": "0.4.0"},
-    {"key": "auto", "type": "bool", "label": "ACC減速も表示（推定）", "default": false, "reset": "0.4.0"},
-    {"key": "panel", "type": "bool", "label": "地図外に表示（試験用）", "default": false, "reset": "0.4.0"},
-    {"key": "right", "type": "bool", "label": "右下に表示（オフで左下）", "default": false, "reset": "0.4.0"},
-    {"key": "debug", "type": "bool", "label": "信号ログを記録（停車時用）", "default": false, "reset": "0.4.0"}
+    {"key": "display", "type": "bool", "label": "メーターに表示", "default": false, "reset": "0.4.1"},
+    {"key": "auto", "type": "bool", "label": "ACC減速も表示（推定）", "default": false, "reset": "0.4.1"},
+    {"key": "panel", "type": "bool", "label": "地図外に表示（試験用）", "default": false, "reset": "0.4.1"},
+    {"key": "right", "type": "bool", "label": "右下に表示（オフで左下）", "default": false, "reset": "0.4.1"},
+    {"key": "debug", "type": "bool", "label": "信号ログを記録（停車時用）", "default": false, "reset": "0.4.1"},
+    {"key": "uploadUrl", "type": "string", "hidden": true, "default": "", "reset": "0.4.1"}
   ]
 }

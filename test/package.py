@@ -13,7 +13,7 @@ apps = json.loads((root / 'mgu-repo.json').read_text())['apps']
 build = apps['build']
 folder, = root.glob(apps['path'])
 spec = json.loads((folder / apps['manifest']).read_text())
-assert spec['version'] == '0.4.0'
+assert spec['version'] == '0.4.1'
 assert all(item['reset'] == spec['version'] for item in spec['settings'])
 assert apps['requires'] == spec['requires']
 assert spec['id'] == folder.name
@@ -37,14 +37,16 @@ with tempfile.TemporaryDirectory() as tmp:
             return json.load(archive.extractfile('package/' + name))
         pkg = read('package.json')
         assert pkg['name'] == spec['id'] and pkg['version'] == spec['version']
+        assert pkg["mguInternet"] is True
+        assert {"package/javascript/debug.js", "package/javascript/settings.js"} <= set(names)
         assert 'package/' + pkg['main'] in names
         assert spec['title'] in str(read('rhmiData/variantGroups/Common/texts/ja_JP.json'))
         runtime = read('javascript/kit/app-spec.json')
         assert runtime['settings'] == spec['settings']
         # Simulate an upgrade with all old switches on, then a normal restart.
         (work / 'settings.json').write_text(json.dumps({
-            **{k: True for k in ('display', 'panel', 'right', 'debug')},
-            **{'_reset_' + k: '0.3.0' for k in ('display', 'panel', 'right', 'debug')}
+            **{k: True for k in ('display', 'auto', 'panel', 'right', 'debug')},
+            **{'_reset_' + k: '0.4.0' for k in ('display', 'auto', 'panel', 'right', 'debug')}
         }))
         subprocess.run(['node', '-e', '''
             const assert = require('assert');
@@ -52,8 +54,10 @@ with tempfile.TemporaryDirectory() as tmp:
             const schema = JSON.parse(process.argv[1]);
             const open = () => new Settings(schema, process.cwd());
             const prefs = open();
-            for (const item of schema) assert.strictEqual(prefs.get(item.key), false);
+            for (const item of schema) assert.strictEqual(prefs.get(item.key), item.default);
             prefs.set('display', true, 'user');
+            prefs.set('uploadUrl', 'https://example.org/log', 'user');
+            assert.strictEqual(open().get('uploadUrl'), 'https://example.org/log');
             prefs.set('right', true, 'user');
             assert.strictEqual(open().get('display'), true);
             assert.strictEqual(open().get('right'), true);
@@ -63,6 +67,8 @@ with tempfile.TemporaryDirectory() as tmp:
         controls = {c['name']: c['type'] for c in main['components'].values()}
         assert controls['BRAKE_DIAG'] == 'label' and controls['SET_PANEL'] == 'checkBox'
         assert controls['SET_AUTO'] == 'checkBox'
+        assert controls["BTN_SEND"] == controls["BTN_URL"] == "button"
+        assert "SET_UPLOADURL" not in controls and "RESULT" in controls
         assert controls['SET_RIGHT'] == 'checkBox' and 'SET_LEVELS' not in controls
         proxies = read('manifest.json')['proxies']
         for iface, fields in spec['signals'].items():
