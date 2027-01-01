@@ -1,19 +1,32 @@
 # ブレーキインジケータ
 
-2022年後期型 BMW X3 G01 xDrive20d、iDrive 7 向けの試作アプリです。メーターまたは HUD（ヘッドアップディスプレイ）にブレーキ操作を推定するランプと試験用の相対3段階バーを表示します。カメラ、サラウンドビューは使いません。
+2022年後期型 BMW X3 G01 xDrive20d、iDrive 7 向けの試作アプリです。メーターまたは HUD（ヘッドアップディスプレイ）にブレーキ操作を推定するランプと試験用の相対3段階バーを表示します。ランプの上に総走行距離とアプリの起動時刻・経過時間も表示できます。カメラ、サラウンドビューは使いません。
 
-**0.5.0 の実車確認は未実施です。** 初回は手動起動で、メーター表示、HUD 表示、信号ログはオフです。設定はアプリのデータ領域に保存されます。運転判断には純正表示を使用してください。走行中の設定やログ確認は避けてください。
+**0.6.0 の実車確認は未実施です。** 初回は手動起動で、メーター表示、HUD 表示、信号ログはオフです。設定はアプリのデータ領域に保存されます。運転判断には純正表示を使用してください。走行中の設定やログ確認は避けてください。
+
+## 総走行距離・起動時刻・経過時間
+
+停車中に「メーターに表示」または「HUDに表示（メーターより優先）」と「総走行距離・起動時刻・経過時間」をオンにします。両方の表示先がオンなら HUD のみ、両方オフなら表示しません。解放中も2行が残り純正表示に影響し得るため、追加表示の初期値はオフです。**0.6.0 への更新で全スイッチはオフ、送信先 URL は空に戻ります。**
+
+```text
+23817 km
+09:15 +00:27
+```
+
+- 上段は `de.bmw.infotainment.KombiIF.statusRangeTankStatus.mileageKilometre` の総走行距離（整数 0〜16777214 km）です。未受信・無効・購読切断時は `-- km`。変化時のみの配信に備えて次の通知まで保持するため、通知が途絶えると古い値が残る場合があります。
+- 下段左はアプリ起動時のローカル時刻（Date）です。KombiIF の `statusShowTimeDate` から初めて有効な車両時刻を受けた時点で、起動からの経過秒数を引いて日付をまたいでも一度だけ補正します。時・分は必須、秒の省略時は0秒です。範囲外、状態値15、付随する日付の欠損・不正値は採用しません。未受信時はアプリ時計のずれ、受信時は通知遅延や秒の省略により誤差が出ることがあります。
+- 下段右は単調時計（`process.hrtime`）による経過時間（+時間:分、例は27分）です。24時間で折り返さず、1000時間以上は `+999h+`。停車、表示のオフ・再開、購読や描画の再接続では起点を変えず、アプリ再起動でリセットします。表示オフでも通知を購読します。
 
 ## MGU Store に追加する
 
 1. このツリーを GitHub のブランチに公開します。ルートの `mgu-repo.json`、`apps/`、`vendor/` が必要です。ローカルだけの変更は Store から取得できません。ビルド済みの `dist/` や BMW の SDK を登録する必要はありません。
 2. MGU Store の Python ビルド環境と Cluster renderer（`cluster-render` 0.7.0 以上）を確認します。[0.7.0 でシーンの先読みが追加](https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/CHANGELOG.md#070)されました。
 3. Store の **Sources → Add source** に `yu-orz/mgu-brake-indicator` を入力します。フォークした場合は公開先に置き換えてください。**Branch** で手順1のブランチを選び、一覧を更新します。リリースの作成は不要です。
-4. 「ブレーキインジケータ」0.5.0 を選んでインストールします。Store が再起動を求めた場合は停車状態で案内に従います。iDrive のアプリ一覧から起動します。
+4. 「ブレーキインジケータ」0.6.0 を選んでインストールします。Store が再起動を求めた場合は停車状態で案内に従います。iDrive のアプリ一覧から起動します。
 
 [Store のソース追加手順](https://github.com/robertnisipeanu/mgu-store#sources)と[ソースビルド仕様](https://github.com/robertnisipeanu/mgu-store/blob/main/docs/PUBLISHING.md#3-repo-tree)を参照しています。
 
-## 0.5.0 の実車確認
+## 0.6.0 の実車確認
 
 0.3.0 の G01 実車では、踏込から表示までの遅れ、地図内外・左右の全位置で右情報欄が消える現象、ACC 自動制動で点灯しない現象が報告されています。**右情報欄の消失は未解決です。** 更新時は全スイッチがオフ、送信先 URL が未設定に戻ります。以後は設定を保存します。
 
@@ -22,7 +35,8 @@
 3. 判定が合えば「メーターに表示」をオンにし、初回、連続操作、数秒空けた再踏込で、赤丸が出るまでの体感時間、画面切替感、解放時の消え方を比較します。設定画面の更新間隔はメーターの遅延測定には使えません。
 4. 初期位置は地図内左下です。「地図外に表示（試験用）」と「右下に表示（オフで左下）」で位置を変更できます。表示オフ、オン・解放中、点灯中、解放直後、数秒後で右情報欄、シフト、警告、速度、ナビを比較します。**欠落・重なり・点灯残りがあれば表示をオフにし、純正表示の復帰を確認して試験を中止**してください。
 5. HUD 装備車では停車したまま「メーターに表示」をオフにし、「HUDに表示（メーターより優先）」をオンにします。診断行の `hud`、踏込時の HUD の赤表示とメーター右欄の維持、純正ポップアップ・リスト表示中の退避、解放時の消え方を確認します。異常時は手順4と同様に中止してください。HUD 非装備車では HUD に表示されません。
-6. **ACC の確認は推定機能の試験です。** 停車中に「ACC減速も表示（推定）」をオンにします。メーター表示オフでも判定を確認できます。管理された安全な環境で十分な車間距離を保ち、通常の追従中に自然に起きた減速だけを同乗者が観察します。急接近や急制動を誘発せず、運転者は設定操作・診断確認をしません。ACC 待機、定速追従、ペダルを離した追従減速、減速終了、手動踏込を区別します。
+6. KombiIF の購読を許可し、停車中に追加表示をオンにします。純正の総走行距離と上段、起動時に控えた時刻と下段左、実際の経過分と下段右を照合します。表示を切って1分以上待ち、再表示時に経過が続き、アプリ再起動時に +00:00 に戻るか確認します。手順3〜5を追加表示ありでも繰り返し、踏込時の遅れ、解放時にランプだけ消えること、純正表示との重なり、追加表示オフでの復帰を確認します。
+7. **ACC の確認は推定機能の試験です。** 停車中に「ACC減速も表示（推定）」をオンにします。メーター表示オフでも判定を確認できます。管理された安全な環境で十分な車間距離を保ち、通常の追従中に自然に起きた減速だけを同乗者が観察します。急接近や急制動を誘発せず、運転者は設定操作・診断確認をしません。ACC 待機、定速追従、ペダルを離した追従減速、減速終了、手動踏込を区別します。
 
 ### 報告してほしい値
 
@@ -40,7 +54,7 @@
 
 既存の `oap_<uid>/data/yuorz_brake_indicator.log` に記録し、約256 KiBを超えると次の書き込み時に `.log.1` に退避します。現行と退避の2本で約512 KiBです。通常ログと容量を共有し、古い記録から上書きされます。送信範囲は退避分→現行分の順で、前回起動時の記録も含みます。専用の `BRAKE1` 行から定義済み項目だけを取り出し、通常ログ、VIN、鍵、個人情報、送信先設定、車両の電文全体は本文に含めません。
 
-4信号の最新値を約200 msごとにまとめて記録します。初受信・購読切断、BLS・DSC・XCC の値の変化、判定変化、描画更新などは間隔を待たず記録します。判定に影響しない短い AX の変化や同値の反復受信は間引かれます。
+6信号の最新値を約200 msごとにまとめて記録します。初受信・購読切断、KombiIF の通知、BLS・DSC・XCC の値の変化、判定変化、描画更新などは間隔を待たず記録します。判定に影響しない短い AX の変化や同値の反復受信は間引かれます。
 
 ### 送信ペイロード
 
@@ -50,7 +64,7 @@ HTTPS POST、`Content-Type: application/json`、UTF-8。模擬値での送信例
 {
   "schema": 1,
   "app": "yuorz_brake_indicator",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "records": [
     {
       "event": "decision", "atMs": 1234.5,
@@ -61,7 +75,9 @@ HTTPS POST、`Content-Type: application/json`、UTF-8。模擬値での送信例
         "BLS": {"received": true, "receivedAtMs": 1200, "raw": 17, "decoded": false},
         "DSC": {"received": true, "receivedAtMs": 1203, "raw": 16, "decoded": 0},
         "XCC": {"received": true, "receivedAtMs": 1210, "raw": 7, "decoded": true, "functionActive": 1},
-        "AX": {"received": true, "receivedAtMs": 1234.2, "raw": 31900, "decoded": -1.2}
+        "AX": {"received": true, "receivedAtMs": 1234.2, "raw": 31900, "decoded": -1.2},
+        "ODO": {"received": true, "receivedAtMs": 1201, "raw": 23817, "decoded": 23817},
+        "CLOCK": {"received": true, "receivedAtMs": 1202, "raw": {"displayHour": 9, "displayMinute": 15}, "decoded": 33300}
       }
     },
     {"event": "frame", "atMs": 1235.1, "decidedAtMs": 1234.5, "value": 1},
@@ -74,11 +90,12 @@ HTTPS POST、`Content-Type: application/json`、UTF-8。模擬値での送信例
 }
 ```
 
-- `schema` は整数、`app` と `version` は文字列、`records` はイベントの配列です。`event` は文字列、時刻はすべて単調時計のミリ秒数（小数あり）です。再起動をまたいだ差分には使えません。
-- `decision` の `atMs` は判定直後です。`signals` の各オブジェクトは、受信済みかを示す `received`（真偽値）、最終受信時刻 `receivedAtMs`、生値 `raw`（数値または車載定義の列挙名）、換算値 `decoded` を持ちます。未受信・切断時は false と各値 null、受信済みでも欠損や変換不能の値は null です。期限切れでも最終値を残します。BLS・XCC の換算値は真偽値、DSC は整数0〜3、AX は m/s² の数値です。XCC の `functionActive` は真偽値、0、1、または null です。
+- `schema` は整数、`app` と `version` は文字列、`records` はイベントの配列です。`event` は文字列、各 `Ms` 項目は単調時計のミリ秒数（小数あり）です。再起動をまたいだ差分には使えません。
+- `decision` の `atMs` は判定直後です。`signals` の各オブジェクトは、受信済みかを示す `received`（真偽値）、最終受信時刻 `receivedAtMs`、生値 `raw`（数値、車載定義の列挙名、時計用オブジェクト）、換算値 `decoded` を持ちます。未受信・切断時は false と各値 null、受信済みでも欠損や変換不能の値は null です。期限切れでも最終値を残します。BLS・XCC の換算値は真偽値、DSC は整数0〜3、AX は m/s² の数値です。XCC の `functionActive` は真偽値、0、1、または null です。
+- `ODO` は走行距離の生値と有効な km 値、`CLOCK` は最新通知の時分秒・状態・年月日のうち受信した数値項目と、換算した午前0時からの秒数です。時計の補正後も最新通知を記録します。追加表示オフでもログに距離・日時が含まれるため、送信先に注意してください。
 - `auto` は推定設定（真偽値）、`value` は判定段階（0〜3、判定不能は null）、`reason` は「踏込」「ACC減速推定」「解放」「不一致」や信号の未受信・期限切れ・無効を示す文字列です。`requested` は描画要求中の段階（0は消灯、レイヤーなしは null）です。
 - `decision` と描画通知（`target`、`layer`、`disconnected`、`refused`）には、`target`（map、panel、hud、または null）、右配置 `right`、接続済み `ready`、先読み対応 `preload`（各真偽値）、`targetState` と `layerState`（状態文字列、初期値は `-`）が入ります。描画通知の `atMs` は通知時刻、`reason` は理由文字列です。未定義の状態・理由は null にします。
-- `frame` は画像をソケットに書き込んだ時刻 `atMs`、対応する判定時刻 `decidedAtMs`、送信段階 `value`（整数0〜3）です。例では AX 受信から判定まで 0.3 ms、判定から画像送信まで 0.6 ms です。初期の透明画像と点灯画像が同じ判定に対応する場合や、送信待ち中に画像が置き換わる場合があります。センサー側の遅れや実際に画面に出るまでの時間は測れません。
+- `frame` は画像をソケットに書き込んだ時刻 `atMs`、対応する判定時刻 `decidedAtMs`、送信段階 `value`（整数0〜3）です。例では AX 受信から判定まで 0.3 ms、判定から画像送信まで 0.6 ms です。初期の透明画像・点灯画像・追加表示の部分更新が同じ判定に対応する場合や、送信待ち中に画像が置き換わる場合があります。センサー側の遅れや実際に画面に出るまでの時間は測れません。
 
 ## 公開実装との比較と判定根拠
 
@@ -86,7 +103,7 @@ HTTPS POST、`Content-Type: application/json`、UTF-8。模擬値での送信例
 - [Cluster+ の縦方向表示判定](https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/signals.js#L543-L605) は待機やリミッターも含みます。本アプリは TrafficSignDisplayControl.displayDriverAssistanceLongitudinal で車載列挙値 XCC_AKTIV と functionActive が共に有効な場合に限定します。[CDS2](https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/signals.js#L2951-L2955) の statusLongitudinalAccelerationMassCenter.longitudinalAccelerationCentreOfGravity を [Cluster+ の換算式](https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/app.json)（UInt16 × 0.002 − 65 m/s²、採用範囲は暫定で ±20 m/s²）で読みます。
 - **ACC 減速は推測です。** [Brake Test](https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/brake_test/main.js#L148) の減速判定約0.1 g を参考に、制御中かつ −1.0 m/s² 以下なら赤丸＋1区画を表示します。ペダル判定とは独立した OR 条件で、両方成立時はペダル段階を優先します。XCC は ACC 専用とは限らず、勾配、エンジンブレーキ、通常クルーズでも誤検出し得ます。弱い制動や停止保持は見逃します。油圧・制動灯・ACC 作動の証明には使えません。
 - 各経路の2入力とも受信から500 ms未満が条件です。無効・不一致・切断・期限切れの経路を除外し、もう一方も成立しなければ消灯します。受信時と50 ms周期で確認します。変化通知のみの場合は保持中も消えます。非表示から解放とは判断できません。
-- [Cluster+ の油圧利用](https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/signals.js#L2123-L2136) には外部データまたは DSC 診断要求（0xDBE5/0xDB29）が必要です。G01 での対応と診断通信の負荷が不明なため採用せず、SOME/IP インスタンス1の4フィールドの購読だけを行います。車両の制御・書き込みは行いません。外部送信はユーザーがボタンを押したときのデバッグログに限ります。
+- [Cluster+ の油圧利用](https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/signals.js#L2123-L2136) には外部データまたは DSC 診断要求（0xDBE5/0xDB29）が必要です。G01 での対応と診断通信の負荷が不明なため採用せず、SOME/IP インスタンス1の6フィールドの購読だけを行います。車両の制御・書き込みは行いません。外部送信はユーザーがボタンを押したときのデバッグログに限ります。
 
 ## 描画と純正表示への影響
 
@@ -100,7 +117,7 @@ HTTPS POST、`Content-Type: application/json`、UTF-8。模擬値での送信例
 
 **右欄を維持したい場合は HUD 装備車で HUD 表示を試せます。** HUD はメーター右欄とは別スロットで、純正ポップアップやリストの表示中は `yield: 1` で退避します。対象の G01 に HUD が装備されているか、右欄への実際の影響は未確認です。
 
-画像は全位置で48×16 pxです。座標は画像左上を示します。
+ランプ単独の画像は全位置で48×16 pxです。座標は画像左上を示します。
 
 | ターゲット | 左下（初期位置） | 右下 | HUD 固定位置 |
 | --- | --- | --- | --- |
@@ -109,16 +126,21 @@ HTTPS POST、`Content-Type: application/json`、UTF-8。模擬値での送信例
 | hud 0x323/0x373、800×480、z=0 | — | — | (376,336) |
 | hud 0x323/0x373、480×240（サイズ不明時も使用）、z=0 | — | — | (216,208) |
 
+追加表示時は同じレイヤーをメーターで96×44 px、HUD で144×58 pxに広げます。左上は map 左 (240,378)・右 (696,378)、panel 左 (16,646)・右 (1816,646)、HUD 800×480 (360,294)・480×240 (168,166) です。
+
 HUD サイズは接続時の `hello` の `targets` から読み取ります。800×480 では [Redline の実測値](https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/redline/hud.js) を参考に、ガラス可視域（およそ x=120〜680、y=120〜360）内で純正速度表示（x=116〜352、y=320〜368）の右に置きます。他のサイズでは下部中央に置き、サイズ不明時は800×480 の可視域にも収まる480×240 用の座標を使います。
 
-表示設定がオンの間は画像レイヤーを保持します。[先読み対応](https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/PROTOCOL.md)なら preload を使い、解放時は透明画像を送って visible をオフにし、純正表示へ枠を返します。透明画像だけでは枠を占有します。非排他、contend=false、guide_hold=false で純正地図との競合を避け、CarPlay のターンボックスを覆う案内枠の保持も要求しません。標準のフェード250 ms、panel の解放待ち3秒、先読み非対応時の再ロード、信号到着差などの遅れは残り得ます。
+表示設定がオンの間は画像レイヤーを保持します。[先読み対応](https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/PROTOCOL.md)なら preload を使います。ランプ単独では解放時に透明画像を送って visible をオフにし、純正表示へ枠を返します。透明画像だけでは枠を占有します。非排他、contend=false、guide_hold=false で純正地図との競合を避け、CarPlay のターンボックスを覆う案内枠の保持も要求しません。標準のフェード250 ms、panel の解放待ち3秒、先読み非対応時の再ロード、信号到着差などの遅れは残り得ます。
+
+追加表示中は解放時にも同じ枠を使用し続けます。**純正右欄などの退避が続く可能性があります。** ブレーキ信号受信時は判定後すぐにランプ部分だけを更新し、消灯時はそこを透明に戻します。文字部分は表示内容の変化時と表示復帰時に更新します。HUD の yield と非排他設定は変えません。
 
 元から PNG 圧縮はありません。透明と3段階の RGBA を起動時に作り、変化・表示復帰時に送信します。500 ms の定期再送は廃止しました。切断時は再送キャッシュからレイヤーを削除し、判定入力を破棄します。再接続時は透明画像から始めます。
 
 ## 未確認事項
 
-**0.5.0 の実車動作と実サーバーへの送信は未確認です。** 車載環境での URL 入力、通信権限、証明書検証、到達性、サーバーの受理結果は別途確認が必要です。
+**0.6.0 の実車動作と実サーバーへの送信は未確認です。** 車載環境での URL 入力、通信権限、証明書検証、到達性、サーバーの受理結果は別途確認が必要です。
 
+- KombiIF の通知可否・単位・時刻と日付の妥当性、スリープ中の経過時間、2行の視認性・干渉と追加表示中のランプ遅延。
 - G01 のソフトウェア版における各インターフェースの公開、購読権限、列挙名、ビット配置、通知周期。変化時だけ通知される車両では踏み続けても表示が消えます。
 - スイッチと運転者の操作との対応、Auto Hold・ACC・自動制動時の違い、相対段階の意味。制動灯の実点灯も保証できません。
 - 対象車での Store インストール、SDK リンク、手動起動後のバックグラウンド継続、スリープ復帰、設定保持、日本語表示、ログ取得方法。
@@ -135,9 +157,9 @@ python3 test/package.py
 python3 vendor/mgu-kit/tools/build.py --omit-sdk yuorz_brake_indicator
 ```
 
-最初の2つは模擬入力のテストと、Store に宣言したファイルだけで行うパッケージ検査です。最後のコマンドで Store 用の `dist/yuorz_brake_indicator@0.5.0.tgz` とローカル用の展開ツリー、`.mgu` が生成されます。車載の Node.js 8.16.2 と実機の renderer での動作検証は別途必要です。
+最初の2つは模擬入力のテストと、Store に宣言したファイルだけで行うパッケージ検査です。最後のコマンドで Store 用の `dist/yuorz_brake_indicator@0.6.0.tgz` とローカル用の展開ツリー、`.mgu` が生成されます。車載の Node.js 8.16.2 と実機の renderer での動作検証は別途必要です。
 
 - `mgu-repo.json` と `apps/yuorz_brake_indicator/app.json` に配布定義、信号、設定項目を記述しています。
-- 同ディレクトリの `main.js` が起動、`controller.js` が購読と表示制御、`debug.js` が記録と送信データ生成、`settings.js` が URL 編集と HTTPS 送信、`indicator.js` が判定と描画、`icon.png` がアプリアイコンです。
+- 同ディレクトリの `main.js` が起動、`controller.js` が購読と表示制御、`debug.js` が記録と送信データ生成、`settings.js` が URL 編集と HTTPS 送信、`indicator.js` が判定とランプ描画、`trip.js` が距離と時計の処理、`trip_render.js` が2行の描画、`icon.png` がアプリアイコンです。
 - `cluster_render_client.js` は [Redline のクライアント](https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/redline/cluster_render_client.js) に preload・yield 対応と画像送信通知を追加したものです。配布条件は同ディレクトリの `LICENSE` と `NOTICE` にあります。
 - `vendor/mgu-kit/` は [mgu-kit](https://github.com/chyiz/mgu-kit/tree/65b97d7092d05bcf1df89eb02593696826238197) のビルドと実行に使う部分です。時計購読、汎用の車両メソッド呼び出し・書き込み・ポーリングを除き、購読先の切断通知を追加しました。BMW の `oap-sdk` はヘッドユニット側で供給されます。

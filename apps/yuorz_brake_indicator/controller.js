@@ -3,6 +3,8 @@
 const { ClusterRender } = require('./cluster_render_client');
 const { sources, decoder, detector, diagnostic, layer, mapRight, panel, panelRight, hudLayout, pixels } = require('./indicator');
 
+const { createTrip } = require('./trip');
+const { tripLayout, tripPixels } = require('./trip_render');
 const { debugLog } = require('./debug');
 const { wireSettings } = require('./settings');
 
@@ -14,13 +16,15 @@ function nowMs() {
 }
 
 function start(ctx, renderer, clock) {
+    const now = clock || nowMs;
+    const trip = createTrip(now());
     const { ui, signals, settings, log, spec } = ctx;
     const trace = debugLog(ctx);
     if (ui) wireSettings(ctx, trace.snapshot);
     const cr = renderer || new ClusterRender(spec.id);
-    const now = clock || nowMs;
     const brake = detector(), subs = [];
     let stopped = false, shown = null, layout = null, ref;
+    let lampRect, textRect, lastLines;
     let lastText, lastUi = -Infinity, lastTrace;
     let targetState = '-', layerState = '-', repaint = false;
 
@@ -58,7 +62,7 @@ function start(ctx, renderer, clock) {
 
     function sendFrame(value, decidedAtMs) {
         pending = decidedAtMs === null ? null : { decidedAtMs, value };
-        return cr.pixels(ref, null, frames[value]);
+        return cr.pixels(ref, lampRect, frames[value]);
     }
 
     function drop() {
@@ -66,25 +70,43 @@ function start(ctx, renderer, clock) {
         if (ref) cr.drop(ref);
         ref = null;
         layerState = '-';
-        shown = null;
+        shown = lastLines = lampRect = textRect = null;
     }
 
-    function paint(next, decidedAtMs) {
+    function paint(next, decidedAtMs, time) {
         if (!ref) {
             const opts = Object.assign({}, layout);
             if (cr.preload) opts.preload = true;
             ref = cr.image(opts);
+            if (layout.w !== layer.w) {
+                const y = layout.h - layer.h;
+                lampRect = [{ x: (layout.w - layer.w) / 2, y, w: layer.w, h: layer.h }];
+                textRect = [{ x: 0, y: 0, w: layout.w, h: y }];
+            }
             // Start hidden with a blank backing image, including after reconnect.
             if (!ref || sendFrame(0, decidedAtMs) === false) return drop();
             shown = 0;
         }
-        if (next === shown && !repaint) return;
-        repaint = false;
-        // Clear before yielding the slot so a fade cannot retain red pixels.
-        if (sendFrame(next, decidedAtMs) === false) return drop();
-        if (!!next !== !!shown) cr.set(ref, { visible: !!next });
+        // Always submit the original lamp pixels first, including transparent release.
+        const changed = next !== shown || repaint;
+        if (changed && sendFrame(next, decidedAtMs) === false) return drop();
+        const wasVisible = !!shown || !!lastLines;
         shown = next;
-        return true;
+        let textChanged = false;
+        if (textRect) {
+            const lines = trip.lines(time);
+            textChanged = repaint || !lastLines || lines[0] !== lastLines[0] || lines[1] !== lastLines[1];
+            if (textChanged) {
+                // Keep any pending lamp timestamp if the socket coalesces both rectangles.
+                if (!pending && decidedAtMs !== null) pending = { decidedAtMs, value: next };
+                if (cr.pixels(ref, textRect, tripPixels(layout, lines)) === false) return drop();
+                lastLines = lines;
+            }
+        }
+        repaint = false;
+        const visible = !!next || !!lastLines;
+        if (visible !== wasVisible) cr.set(ref, { visible });
+        return changed || textChanged;
     }
 
     function refresh(changed) {
@@ -94,7 +116,8 @@ function start(ctx, renderer, clock) {
         const result = brake.read(time, auto);
         const debug = settings.get('debug') === true;
         const decidedAtMs = debug ? now() : null;
-        const requested = requestedLayout();
+        const base = requestedLayout();
+        const requested = base && settings.get('trip') === true ? tripLayout(base) : base;
         if (requested !== layout) {
             const previous = layout;
             drop();
@@ -104,11 +127,11 @@ function start(ctx, renderer, clock) {
             else if (!previous) cr.connect();
         }
         framesSent = debug ? [] : null;
-        const painted = layout && cr.ready && paint(result.value || 0, decidedAtMs);
+        const painted = layout && cr.ready && paint(result.value || 0, decidedAtMs, time);
         if (debug) {
             const key = [result.reason, result.value, auto, layout && layout.target, rightPlacement(), cr.ready, shown].join('/');
             if (changed || painted || framesSent.length || key !== lastTrace || time - lastLog >= 200) {
-                trace.decision(state('decision', decidedAtMs), brake.samples, result, auto, shown);
+                trace.decision(state('decision', decidedAtMs), brake.samples, result, auto, shown, trip.samples);
                 framesSent.forEach(trace.write);
                 lastTrace = key;
                 lastLog = time;
@@ -154,6 +177,14 @@ function start(ctx, renderer, clock) {
     });
     settings.onChange(refresh);
 
+    function subscribe(iface, handlers, onLost) {
+        signals.watch(iface, '1', handlers, log, { onLost }).then(sub => {
+            if (stopped) return sub.shutdown();
+            subs.push(sub);
+            if (sub.error) log.warn(iface + ': ' + sub.error);
+        }).catch(err => log.warn(iface + ': ' + err));
+    }
+
     sources.forEach((source, i) => {
         const { iface, field, member } = source;
         const name = iface + '.' + field + '.' + member;
@@ -183,12 +214,20 @@ function start(ctx, renderer, clock) {
             brake.samples[i] = null;
             refresh(true);
         }
-        signals.watch(iface, '1', { [field]: receive }, log, { onLost }).then(sub => {
-            if (stopped) return sub.shutdown();
-            subs[i] = sub;
-            if (sub.error) log.warn(name + ': ' + sub.error);
-        }).catch(err => log.warn(name + ': ' + err));
+        subscribe(iface, { [field]: receive }, onLost);
     });
+
+    function receiveTrip(update) {
+        return payload => {
+            if (stopped) return;
+            update(payload, now());
+            refresh(true);
+        };
+    }
+    subscribe('de.bmw.infotainment.KombiIF', {
+        statusRangeTankStatus: receiveTrip(trip.odometer),
+        statusShowTimeDate: receiveTrip(trip.clock)
+    }, receiveTrip(trip.lost));
 
     const timer = setInterval(refresh, 50);
     refresh();

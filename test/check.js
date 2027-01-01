@@ -116,19 +116,73 @@ for (const [rect, left, top, end, bottom] of [
     assert(!rect.visible && !rect.exclusive && !rect.contend);
 }
 
+const { createTrip } = require('../apps/yuorz_brake_indicator/trip');
+const { tripLayout, tripPixels } = require('../apps/yuorz_brake_indicator/trip_render');
+const trip = createTrip(1000, new Date(2027, 0, 1, 7, 8));
+const midnight = { displayHour: 0, displayMinute: 1, displaySecond: 4 };
+for (const patch of [{ displayHour: 24 }, { displayMinute: 60 }, { displaySecond: 60 },
+    { statusDisplayClockTimeDate: 15 }, { displaySecond: '0' }, { displayDateYear: 0 },
+    { displayDateYear: 2027, displayDateMonth: 2, displayDateDay: 29 }]) {
+    trip.clock(Object.assign({}, midnight, patch), 1000);
+}
+assert.deepStrictEqual(trip.lines(60999), ['-- km', '07:08 +00:00']);
+trip.clock(midnight, 126000);
+trip.odometer({ mileageKilometre: 23817 }, 126000);
+assert.deepStrictEqual(trip.lines(90061000), ['23817 km', '23:58 +25:01']);
+trip.lost();
+trip.clock({ displayHour: 9, displayMinute: 15 }, 90061000);
+assert.deepStrictEqual(trip.lines(90061000), ['-- km', '23:58 +25:01']);
+for (const v of [-1, 1.5, '42', 16777215, 0, 16777214]) {
+    trip.odometer({ mileageKilometre: v }, 90061000);
+    assert.strictEqual(trip.lines(90061000)[0], (v === 0 || v === 16777214 ? v : '--') + ' km');
+}
+assert.strictEqual(trip.lines(3600001000)[1], '23:58 +999h+');
+for (const base of [layer, mapRight, panel, panelRight, largeHud, smallHud]) {
+    const box = tripLayout(base);
+    assert.strictEqual(tripLayout(base), box);
+    assert(!box.visible && !box.exclusive && !box.contend && !box.guide_hold);
+    assert.strictEqual(box.yield, base.yield);
+    if (base === largeHud) assert(box.x > 352 && box.x + box.w <= 680 && box.y + box.h <= 360);
+    if (base === smallHud) assert(box.x >= 120 && box.x + box.w <= 480 && box.y + box.h <= 240);
+    for (const time of [3600000999, 3600001000]) {
+        const buf = tripPixels(box, trip.lines(time));
+        assert.strictEqual(buf.length, box.w * (box.h - layer.h) * 4);
+        assert(buf.includes(Buffer.from([243, 248, 255, 255])));
+        assert(buf.includes(Buffer.from([255, 207, 119, 255])));
+        assert(!buf.includes(Buffer.from([255, 56, 56, 255])));
+    }
+}
+
+// With a blocked socket the real client must retain the text and latest
+// lamp in its single image cache, even if release comes before drain.
+const box = tripLayout(largeHud);
+const combinedId = client.image(box);
+const lamp = [{ x: 48, y: 42, w: 48, h: 16 }];
+const textPixels = tripPixels(box, ['23817 km', '09:15 +00:27']);
+client.blocked = true;
+client.pixels(combinedId, lamp, pixels(3));
+client.pixels(combinedId, [{ x: 0, y: 0, w: 144, h: 42 }], textPixels);
+client.pixels(combinedId, lamp, pixels(0));
+client.blocked = false;
+client._pump();
+assert.strictEqual(sentRef, combinedId);
+const cache = client.layers.get(combinedId).image;
+assert.deepStrictEqual(cache.slice(0, textPixels.length), textPixels);
+assert(cache.slice(textPixels.length).every(byte => !byte));
+
 async function integration() {
     const listeners = {}, lost = {}, logs = [];
     let time = 0, shutdown = 0, refresh, visible = false, image;
     const flags = { display: false, right: false, debug: false };
     const cr = new EventEmitter();
-    let drops = 0, layout, paints = 0, line;
+    let drops = 0, layout, paints = 0, line, rects;
     cr.image = opts => { assert(!layout); layout = opts; return 1; };
     cr.drop = () => { assert(layout); drops++; visible = false; layout = null; };
     cr.set = (ref, opts) => {
         if (!opts.visible) assert.deepStrictEqual(image, pixels(0));
         visible = opts.visible;
     };
-    cr.pixels = (ref, rect, data) => { image = data; paints++; cr.emit('frameSent', ref); };
+    cr.pixels = (ref, rect, data) => { rects = rect; image = data; paints++; cr.emit('frameSent', ref); };
     cr.connect = () => { cr.ready = true; cr.emit('ready'); };
     cr.close = () => { cr.ready = false; };
     const app = start({
@@ -172,6 +226,7 @@ async function integration() {
         assert.strictEqual(pedal.signals.BLS.raw, 42);
         assert.strictEqual(pedal.signals.DSC.decoded, 2);
         assert(!pedal.signals.AX.received);
+        assert(!pedal.signals.ODO.received && !pedal.signals.CLOCK.received);
         assert.strictEqual(sent.event, 'frame');
         assert.strictEqual(sent.decidedAtMs, pedal.atMs);
         assert(sent.atMs >= pedal.atMs && pedal.atMs >= pedal.signals.DSC.receivedAtMs);
@@ -321,8 +376,56 @@ async function integration() {
         flags.hud = false;
         refresh();
         assert(!cr.ready && !layout);
+        // First valid clock arrives while both targets are off.
+        tick(125000 - time);
+        listeners.statusShowTimeDate({ displayHour: 9, displayMinute: 17, displaySecond: 5, extra: 'secret' });
+        listeners.statusRangeTankStatus({ mileageKilometre: 23817, extra: 'secret' });
+        const sample = logs[logs.length - 1].signals;
+        assert(sample.ODO.received && sample.CLOCK.received);
+        assert.strictEqual(sample.ODO.raw, 23817);
+        assert.strictEqual(sample.CLOCK.raw.displaySecond, 5);
+        assert(!JSON.stringify(sample).includes('secret'));
+        flags.trip = true;
+        tick(27 * 60000 - time);
+        assert(!layout);
+        cr.connect = () => { cr.ready = true; cr.emit('ready'); };
+        flags.display = flags.hud = true;
+        refresh();
+        const combined = layout;
+        assert(visible && layout.preload && layout.yield && layout.target === 'hud');
+        assert.deepStrictEqual(image, tripPixels(layout, ['23817 km', '09:15 +00:27']));
+        const baseline = paints;
+        tick(500);
+        listeners.statusShowTimeDate(midnight);
+        listeners.statusRangeTankStatus({ mileageKilometre: 23817 });
+        assert.strictEqual(paints, baseline);
+        bls(42);
+        dsc(19);
+        assert.deepStrictEqual(image, pixels(2));
+        assert.deepStrictEqual(rects, [{ x: 48, y: 42, w: 48, h: 16 }]);
+        listeners.statusRangeTankStatus({ mileageKilometre: 23818 });
+        assert.deepStrictEqual(rects, [{ x: 0, y: 0, w: 144, h: 42 }]);
+        assert.deepStrictEqual(image, tripPixels(layout, ['23818 km', '09:15 +00:27']));
+        bls(17);
+        assert.deepStrictEqual(image, pixels(0));
+        assert(visible && layout === combined && paints === baseline + 3);
+        tick(59500);
+        assert.deepStrictEqual(image, tripPixels(layout, ['23818 km', '09:15 +00:28']));
+        lost['de.bmw.infotainment.KombiIF']();
+        assert.deepStrictEqual(image, tripPixels(layout, ['-- km', '09:15 +00:28']));
+        flags.display = flags.hud = false;
+        tick(60000);
+        assert(!layout);
+        flags.display = true;
+        flags.panel = flags.right = false;
+        refresh();
+        assert(visible && layout.target === 'map' && !layout.exclusive && !layout.contend);
+        assert.deepStrictEqual(image, tripPixels(layout, ['-- km', '09:15 +00:29']));
+        flags.trip = false;
+        refresh();
+        assert(!visible && layout.w === 48);
     } finally { await app.stop(); }
-    assert.strictEqual(shutdown, sources.length);
+    assert.strictEqual(shutdown, sources.length + 1);
 }
 
 async function uploadTests() {
@@ -377,12 +480,17 @@ async function uploadTests() {
             { time: 1, raw: 'BLS_MINUS_BETAETIGUNG', value: true },
             { time: 2, raw: 19, value: 2 },
             { time: 2, raw: 'secret', active: { key: 'secret' }, value: null }
-        ], { value: 2, reason: '踏込' }, false, 2);
+        ], { value: 2, reason: '踏込' }, false, 2, {
+            ODO: { time: 2, raw: 'secret' },
+            CLOCK: { time: 3, raw: { displayHour: 9, displayMinute: 'secret', extra: 'secret' } }
+        });
         const body = trace.snapshot(), payload = JSON.parse(body);
         assert(!body.includes('secret') && !body.includes('vin'));
         assert.strictEqual(payload.version, spec.version);
         assert.deepStrictEqual(payload.records.map(r => r.atMs), [0, 1, 2, 3]);
         assert.strictEqual(payload.records[3].target, 'hud');
+        assert.deepStrictEqual(payload.records[3].signals.CLOCK.raw, { displayHour: 9, displayMinute: null });
+        assert.strictEqual(payload.records[3].signals.ODO.raw, null);
         assert.strictEqual(payload.records[3].signals.BLS.raw, 'BLS_MINUS_BETAETIGUNG');
         assert.strictEqual(payload.records[3].signals.XCC.raw, null);
         await click.BTN_SEND();

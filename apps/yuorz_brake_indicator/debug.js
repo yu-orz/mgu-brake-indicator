@@ -2,7 +2,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const ids = ['BLS', 'DSC', 'XCC', 'AX'];
+const { clockRaw } = require('./trip');
+const ids = ['BLS', 'DSC', 'XCC', 'AX', 'ODO', 'CLOCK'];
 const states = ['-', 'shown', 'waiting', 'parked', 'loaded', 'hidden', 'disabled', 'active', 'idle', 'lost', 'ready'];
 const reasons = ['踏込', 'ACC減速推定', '解放', '不一致', 'BLS未受信', 'BLS期限切れ', 'BLS無効',
     'DSC未受信', 'DSC期限切れ', 'DSC無効'];
@@ -35,11 +36,12 @@ function project(row, enums) {
     out.requested = number(row.requested);
     out.signals = {};
     ids.forEach((id, i) => {
-        const s = row.signals[id];
+        const s = row.signals[id] || {};
         const receivedAtMs = number(s.receivedAtMs);
         const raw = typeof s.raw === 'string' && enums[i] && enums[i].has(s.raw) ? s.raw : number(s.raw);
         const decoded = typeof s.decoded === 'boolean' ? s.decoded : number(s.decoded);
         const sample = { received: receivedAtMs !== null, receivedAtMs, raw, decoded };
+        if (id === 'CLOCK' && sample.received) sample.raw = clockRaw(s.raw);
         if (id === 'XCC') sample.functionActive = choice(s.functionActive, [true, false, 0, 1]);
         out.signals[id] = sample;
     });
@@ -84,10 +86,10 @@ function debugLog({ dataDir, spec, log, ui }) {
         }
         return records.length ? JSON.stringify({ schema: 1, app: spec.id, version: spec.version, records }) : null;
     }
-    function decision(state, samples, result, auto, requested) {
+    function decision(state, samples, result, auto, requested, trip = {}) {
         const signals = {};
         ids.forEach((id, i) => {
-            const s = samples[i] || {};
+            const s = samples[i] || trip[id] || {};
             signals[id] = { receivedAtMs: s.time, raw: s.raw, decoded: s.value, functionActive: s.active };
         });
         write(Object.assign(state, { signals, auto, requested, value: result.value, reason: result.reason }));
