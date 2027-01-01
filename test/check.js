@@ -3,7 +3,7 @@
 const assert = require('assert');
 const EventEmitter = require('events');
 const { start } = require('../apps/yuorz_brake_indicator/controller');
-const { sources, decoder, detector, layer, mapRight, panel, panelRight, pixels } = require('../apps/yuorz_brake_indicator/indicator');
+const { sources, decoder, detector, layer, mapRight, panel, panelRight, hudLayout, pixels } = require('../apps/yuorz_brake_indicator/indicator');
 const spec = require('../apps/yuorz_brake_indicator/app.json');
 
 const configs = {};
@@ -54,15 +54,36 @@ assert.strictEqual(brake.read(1100, true).value, null);
 put(2, true, 1100);
 assert.strictEqual(brake.read(1101, true).value, null);
 
+const targets = 'map:1088x480,panel:1920x720,hud:800x480';
+const largeHud = hudLayout(targets), smallHud = hudLayout('hud:480x240');
+assert.strictEqual(hudLayout('hud:800x480'), largeHud);
+assert.strictEqual(hudLayout(), smallHud);
+assert.strictEqual(hudLayout('map:1088x480'), smallHud);
+assert.deepStrictEqual([largeHud.x, largeHud.y], [376, 336]);
+assert.deepStrictEqual([smallHud.x, smallHud.y], [216, 208]);
+for (const hud of [largeHud, smallHud]) {
+    assert.deepStrictEqual(hud, Object.assign({}, layer, {
+        target: 'hud', z: 0, x: hud.x, y: hud.y, yield: true
+    }));
+    assert.strictEqual(hud.guide_hold, false);
+    assert.strictEqual(hud.exclusive, false);
+    assert.strictEqual(hud.contend, false);
+}
+
 // Real client capability negotiation and wire flags.
 const { ClusterRender } = require('../apps/yuorz_brake_indicator/cluster_render_client');
 const client = new ClusterRender(spec.id);
-client._event({ ev: 'hello', preload: 1 });
+client._event({ ev: 'hello', preload: 1, targets });
 assert(client.preload);
 const id = client.image(Object.assign({}, layer, { preload: true }));
 const msg = client._layerMsg(id, client.layers.get(id));
 assert.strictEqual(msg.preload, 1);
 assert.strictEqual(msg.guide_hold, 0);
+assert(!('yield' in msg));
+const panelId = client.image(panel);
+assert(!('yield' in client._layerMsg(panelId, client.layers.get(panelId))));
+const hudId = client.image(hudLayout(client.targets));
+assert.strictEqual(client._layerMsg(hudId, client.layers.get(hudId)).yield, 1);
 client._event({ ev: 'hello' });
 assert(!client.preload);
 let sentRef;
@@ -86,6 +107,8 @@ for (const value of [1, 2, 3]) {
     for (let i = 0; i < 3; i++) assert.strictEqual(color(21 + 10 * i) === color(8), i < value);
 }
 for (const [rect, left, top, end, bottom] of [
+    [largeHud, 352, 120, 680, 360], [smallHud, 0, 0, 480, 240],
+    [hudLayout(), 120, 120, 680, 360], [hudLayout('hud:640x320'), 0, 0, 640, 320],
     [layer, 220, 380, 368, 448], [mapRight, 680, 374, 908, 448],
     [panel, 8, 643, 124, 709], [panelRight, 1816, 646, 1914, 712]
 ]) {
@@ -101,7 +124,10 @@ async function integration() {
     let drops = 0, layout, paints = 0, line;
     cr.image = opts => { assert(!layout); layout = opts; return 1; };
     cr.drop = () => { assert(layout); drops++; visible = false; layout = null; };
-    cr.set = (ref, opts) => { visible = opts.visible; };
+    cr.set = (ref, opts) => {
+        if (!opts.visible) assert.deepStrictEqual(image, pixels(0));
+        visible = opts.visible;
+    };
     cr.pixels = (ref, rect, data) => { image = data; paints++; cr.emit('frameSent', ref); };
     cr.connect = () => { cr.ready = true; cr.emit('ready'); };
     cr.close = () => { cr.ready = false; };
@@ -255,6 +281,46 @@ async function integration() {
         flags.display = false;
         refresh();
         assert(!cr.ready && !layout);
+
+        // HUD alone waits for hello, then uses the advertised glass size.
+        cr.connect = () => {};
+        flags.hud = true;
+        refresh();
+        assert(!layout);
+        cr.targets = targets;
+        cr.ready = true;
+        cr.emit('ready');
+        assert.deepStrictEqual(layout, Object.assign({}, largeHud, { preload: true }));
+        const resident = layout;
+        assert(!visible);
+        bls(42);
+        dsc(19);
+        tick(200);
+        assert(visible && line.includes('hud+'));
+        assert.deepStrictEqual(image, pixels(2));
+        flags.display = true;
+        refresh();
+        assert.strictEqual(layout, resident);
+        bls(17);
+        dsc(16);
+        assert(!visible && layout === resident);
+        assert.deepStrictEqual(image, pixels(0));
+        flags.hud = false;
+        refresh();
+        assert.deepStrictEqual(layout, Object.assign({}, panelRight, { preload: true }));
+        flags.hud = true;
+        cr.targets = '';
+        refresh();
+        assert.strictEqual(layout.x, 216);
+        cr.targets = targets;
+        cr.emit('ready');
+        assert.deepStrictEqual(layout, Object.assign({}, largeHud, { preload: true }));
+        flags.display = false;
+        refresh();
+        assert(cr.ready && layout.target === 'hud');
+        flags.hud = false;
+        refresh();
+        assert(!cr.ready && !layout);
     } finally { await app.stop(); }
     assert.strictEqual(shutdown, sources.length);
 }
@@ -307,7 +373,7 @@ async function uploadTests() {
         assert.deepStrictEqual(fs.readdirSync(dataDir).sort(), [spec.id + '.log', spec.id + '.log.1']);
         log.fileLog('BRAKE1', '{');
         log.fileLog('BRAKE1', JSON.stringify({ event: 'layer', atMs: 2, vin: 'secret', reason: 'secret' }));
-        trace.decision({ event: 'decision', atMs: 3 }, [
+        trace.decision({ event: 'decision', atMs: 3, target: 'hud' }, [
             { time: 1, raw: 'BLS_MINUS_BETAETIGUNG', value: true },
             { time: 2, raw: 19, value: 2 },
             { time: 2, raw: 'secret', active: { key: 'secret' }, value: null }
@@ -316,6 +382,7 @@ async function uploadTests() {
         assert(!body.includes('secret') && !body.includes('vin'));
         assert.strictEqual(payload.version, spec.version);
         assert.deepStrictEqual(payload.records.map(r => r.atMs), [0, 1, 2, 3]);
+        assert.strictEqual(payload.records[3].target, 'hud');
         assert.strictEqual(payload.records[3].signals.BLS.raw, 'BLS_MINUS_BETAETIGUNG');
         assert.strictEqual(payload.records[3].signals.XCC.raw, null);
         await click.BTN_SEND();

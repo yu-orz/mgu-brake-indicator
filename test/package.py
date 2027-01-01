@@ -13,7 +13,7 @@ apps = json.loads((root / 'mgu-repo.json').read_text())['apps']
 build = apps['build']
 folder, = root.glob(apps['path'])
 spec = json.loads((folder / apps['manifest']).read_text())
-assert spec['version'] == '0.4.1'
+assert spec['version'] == '0.5.0'
 assert all(item['reset'] == spec['version'] for item in spec['settings'])
 assert apps['requires'] == spec['requires']
 assert spec['id'] == folder.name
@@ -46,7 +46,8 @@ with tempfile.TemporaryDirectory() as tmp:
         # Simulate an upgrade with all old switches on, then a normal restart.
         (work / 'settings.json').write_text(json.dumps({
             **{k: True for k in ('display', 'auto', 'panel', 'right', 'debug')},
-            **{'_reset_' + k: '0.4.0' for k in ('display', 'auto', 'panel', 'right', 'debug')}
+            'uploadUrl': 'https://example.org/old',
+            **{'_reset_' + k: '0.4.1' for k in ('display', 'auto', 'panel', 'right', 'debug', 'uploadUrl')}
         }))
         subprocess.run(['node', '-e', '''
             const assert = require('assert');
@@ -66,7 +67,7 @@ with tempfile.TemporaryDirectory() as tmp:
         main = next(c for c in ui['containers'].values() if c['name'] == 'MAIN')
         controls = {c['name']: c['type'] for c in main['components'].values()}
         assert controls['BRAKE_DIAG'] == 'label' and controls['SET_PANEL'] == 'checkBox'
-        assert controls['SET_AUTO'] == 'checkBox'
+        assert controls['SET_AUTO'] == controls['SET_HUD'] == 'checkBox'
         assert controls["BTN_SEND"] == controls["BTN_URL"] == "button"
         assert "SET_UPLOADURL" not in controls and "RESULT" in controls
         assert controls['SET_RIGHT'] == 'checkBox' and 'SET_LEVELS' not in controls

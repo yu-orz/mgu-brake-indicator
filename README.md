@@ -1,19 +1,19 @@
 # ブレーキインジケータ
 
-2022年後期型 BMW X3 G01 xDrive20d、iDrive 7 向けの試作アプリです。メーターにブレーキ操作を推定するランプと試験用の相対3段階バーを表示します。HUD、カメラ、サラウンドビューは使いません。
+2022年後期型 BMW X3 G01 xDrive20d、iDrive 7 向けの試作アプリです。メーターまたは HUD（ヘッドアップディスプレイ）にブレーキ操作を推定するランプと試験用の相対3段階バーを表示します。カメラ、サラウンドビューは使いません。
 
-**0.4.1 の実車確認は未実施です。** 初回は手動起動で、メーター表示と信号ログはオフです。設定はアプリのデータ領域に保存されます。運転判断には純正表示を使用してください。走行中の設定やログ確認は避けてください。
+**0.5.0 の実車確認は未実施です。** 初回は手動起動で、メーター表示、HUD 表示、信号ログはオフです。設定はアプリのデータ領域に保存されます。運転判断には純正表示を使用してください。走行中の設定やログ確認は避けてください。
 
 ## MGU Store に追加する
 
 1. このツリーを GitHub のブランチに公開します。ルートの `mgu-repo.json`、`apps/`、`vendor/` が必要です。ローカルだけの変更は Store から取得できません。ビルド済みの `dist/` や BMW の SDK を登録する必要はありません。
 2. MGU Store の Python ビルド環境と Cluster renderer（`cluster-render` 0.7.0 以上）を確認します。[0.7.0 でシーンの先読みが追加](https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/CHANGELOG.md#070)されました。
 3. Store の **Sources → Add source** に `yu-orz/mgu-brake-indicator` を入力します。フォークした場合は公開先に置き換えてください。**Branch** で手順1のブランチを選び、一覧を更新します。リリースの作成は不要です。
-4. 「ブレーキインジケータ」0.4.1 を選んでインストールします。Store が再起動を求めた場合は停車状態で案内に従います。iDrive のアプリ一覧から起動します。
+4. 「ブレーキインジケータ」0.5.0 を選んでインストールします。Store が再起動を求めた場合は停車状態で案内に従います。iDrive のアプリ一覧から起動します。
 
 [Store のソース追加手順](https://github.com/robertnisipeanu/mgu-store#sources)と[ソースビルド仕様](https://github.com/robertnisipeanu/mgu-store/blob/main/docs/PUBLISHING.md#3-repo-tree)を参照しています。
 
-## 0.4.1 の実車確認
+## 0.5.0 の実車確認
 
 0.3.0 の G01 実車では、踏込から表示までの遅れ、地図内外・左右の全位置で右情報欄が消える現象、ACC 自動制動で点灯しない現象が報告されています。**右情報欄の消失は未解決です。** 更新時は全スイッチがオフ、送信先 URL が未設定に戻ります。以後は設定を保存します。
 
@@ -21,7 +21,8 @@
 2. 解放 → 軽い踏込 → 深い踏込 → 数秒保持 → 解放を繰り返します。生値と判定を記録し、保持中の期限切れ、逆の判定、不一致が続く場合は表示をオフのままにします。
 3. 判定が合えば「メーターに表示」をオンにし、初回、連続操作、数秒空けた再踏込で、赤丸が出るまでの体感時間、画面切替感、解放時の消え方を比較します。設定画面の更新間隔はメーターの遅延測定には使えません。
 4. 初期位置は地図内左下です。「地図外に表示（試験用）」と「右下に表示（オフで左下）」で位置を変更できます。表示オフ、オン・解放中、点灯中、解放直後、数秒後で右情報欄、シフト、警告、速度、ナビを比較します。**欠落・重なり・点灯残りがあれば表示をオフにし、純正表示の復帰を確認して試験を中止**してください。
-5. **ACC の確認は推定機能の試験です。** 停車中に「ACC減速も表示（推定）」をオンにします。メーター表示オフでも判定を確認できます。管理された安全な環境で十分な車間距離を保ち、通常の追従中に自然に起きた減速だけを同乗者が観察します。急接近や急制動を誘発せず、運転者は設定操作・診断確認をしません。ACC 待機、定速追従、ペダルを離した追従減速、減速終了、手動踏込を区別します。
+5. HUD 装備車では停車したまま「メーターに表示」をオフにし、「HUDに表示（メーターより優先）」をオンにします。診断行の `hud`、踏込時の HUD の赤表示とメーター右欄の維持、純正ポップアップ・リスト表示中の退避、解放時の消え方を確認します。異常時は手順4と同様に中止してください。HUD 非装備車では HUD に表示されません。
+6. **ACC の確認は推定機能の試験です。** 停車中に「ACC減速も表示（推定）」をオンにします。メーター表示オフでも判定を確認できます。管理された安全な環境で十分な車間距離を保ち、通常の追従中に自然に起きた減速だけを同乗者が観察します。急接近や急制動を誘発せず、運転者は設定操作・診断確認をしません。ACC 待機、定速追従、ペダルを離した追従減速、減速終了、手動踏込を区別します。
 
 ### 報告してほしい値
 
@@ -29,7 +30,7 @@
 
 - 各状態で診断行全体、メーターモード、純正運転支援ビューの有無、表示位置、遅れと右欄の復帰時間を記録してください。VIN や鍵は不要です。
 - XCC は activeFuncLongitudinal と dispXCC.functionActive（真偽は1/0）、AX は換算前の前後加速度です。`-` は未受信・切断、`?` は欠損・型不明、`!` は無効または期限切れです。列挙名は最大32文字です。
-- OFF はメーター無効、`+` は先読み対応、その後は target/layer の状態です。loaded は画面外で待機、waiting・parked は表示待ちです。shown/shown でも目視確認が必要です。
+- OFF はメーターと HUD が両方オフ、`+` は先読み対応、その後は target/layer の状態です。loaded は画面外で待機、waiting・parked は表示待ちです。shown/shown でも目視確認が必要です。
 
 ### デバッグログの記録と送信（操作は停車中のみ）
 
@@ -49,7 +50,7 @@ HTTPS POST、`Content-Type: application/json`、UTF-8。模擬値での送信例
 {
   "schema": 1,
   "app": "yuorz_brake_indicator",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "records": [
     {
       "event": "decision", "atMs": 1234.5,
@@ -76,7 +77,7 @@ HTTPS POST、`Content-Type: application/json`、UTF-8。模擬値での送信例
 - `schema` は整数、`app` と `version` は文字列、`records` はイベントの配列です。`event` は文字列、時刻はすべて単調時計のミリ秒数（小数あり）です。再起動をまたいだ差分には使えません。
 - `decision` の `atMs` は判定直後です。`signals` の各オブジェクトは、受信済みかを示す `received`（真偽値）、最終受信時刻 `receivedAtMs`、生値 `raw`（数値または車載定義の列挙名）、換算値 `decoded` を持ちます。未受信・切断時は false と各値 null、受信済みでも欠損や変換不能の値は null です。期限切れでも最終値を残します。BLS・XCC の換算値は真偽値、DSC は整数0〜3、AX は m/s² の数値です。XCC の `functionActive` は真偽値、0、1、または null です。
 - `auto` は推定設定（真偽値）、`value` は判定段階（0〜3、判定不能は null）、`reason` は「踏込」「ACC減速推定」「解放」「不一致」や信号の未受信・期限切れ・無効を示す文字列です。`requested` は描画要求中の段階（0は消灯、レイヤーなしは null）です。
-- `decision` と描画通知（`target`、`layer`、`disconnected`、`refused`）には、`target`（map、panel、または null）、右配置 `right`、接続済み `ready`、先読み対応 `preload`（各真偽値）、`targetState` と `layerState`（状態文字列、初期値は `-`）が入ります。描画通知の `atMs` は通知時刻、`reason` は理由文字列です。未定義の状態・理由は null にします。
+- `decision` と描画通知（`target`、`layer`、`disconnected`、`refused`）には、`target`（map、panel、hud、または null）、右配置 `right`、接続済み `ready`、先読み対応 `preload`（各真偽値）、`targetState` と `layerState`（状態文字列、初期値は `-`）が入ります。描画通知の `atMs` は通知時刻、`reason` は理由文字列です。未定義の状態・理由は null にします。
 - `frame` は画像をソケットに書き込んだ時刻 `atMs`、対応する判定時刻 `decidedAtMs`、送信段階 `value`（整数0〜3）です。例では AX 受信から判定まで 0.3 ms、判定から画像送信まで 0.6 ms です。初期の透明画像と点灯画像が同じ判定に対応する場合や、送信待ち中に画像が置き換わる場合があります。センサー側の遅れや実際に画面に出るまでの時間は測れません。
 
 ## 公開実装との比較と判定根拠
@@ -89,26 +90,39 @@ HTTPS POST、`Content-Type: application/json`、UTF-8。模擬値での送信例
 
 ## 描画と純正表示への影響
 
-[cluster-render の ID7 仕様](https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/README.md#arbitration) では、panel 表示中は純正メディア欄（0x200）が退避します。map で右欄まで消える原因は未確定です。座標変更や画像縮小でスロット競合は解消できません。運転支援ビュー（0x111）中は map が退避し、標準で終了後1500 ms待ちます。ACC 減速を検出しても見えない場合があります。
+「HUDに表示（メーターより優先）」がオンなら HUD だけに表示します。地図内外・左右の設定は HUD には適用しません。HUD をオフにすると「メーターに表示」がオンなら選択中のメーター位置に戻り、両方オフなら描画接続を閉じます。
 
-[Redline](https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/redline/hud.js) は HUD を使い、[bimmer-lab の Cluster Themes](https://github.com/bimmer-lab/apps/tree/HEAD/apps/cluster_themes) は panel 全体を描き、Vector では楽曲情報を自前で表示します。純正右欄を維持できるメーター用スロットは確認できませんでした。[Cluster+ の配置](https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/overlay_renderer.js#L171-L229) の左下枠（map 182×68、panel 116×66）などを参考に、赤丸を維持してバーを短縮し全体を64×16から48×16 pxにしました。
+[cluster-render の Arbitration](https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/README.md#arbitration) によると、iDrive 7 の target は map（中央）、panel（全体）、hud の3つだけです。panel 表示中は純正メディア欄（0x200）が退避します。運転支援ビュー（0x111）中は map が退避し、標準で終了後1500 ms待ちます。ACC 減速を検出しても見えない場合があります。
 
-| ターゲット | 左下（初期位置） | 右下 |
-| --- | --- | --- |
-| map 0x100、1088×480、z=20 | (264,406) | (720,406) |
-| panel 0x203、1920×720、z=12 | (34,668) | (1832,670) |
+**map・panel とも純正表示との完全な共存はできません。** 1スロットに表示できるコンテンツは1つで、透明部分も含めてそのスロットの純正表示が置き換わります。右情報欄の消失もこの競合によると考えられますが、map で右欄まで消える正確な仕組みは未確定です。画像の位置や大きさでは競合を解消できず、実車でも全位置で右欄が消えたため、中央下などの選択肢は追加していません。
 
-表示設定がオンの間は画像レイヤーを保持します。[先読み対応](https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/PROTOCOL.md)なら preload を使い、解放時は透明画像を送って visible をオフにし、純正表示へ枠を返します。透明画像だけでは枠を占有します。非排他、contend=false、guide_hold=false で純正地図を奪わず、案内枠の抑制も要求しません。標準のフェード250 ms、panel の解放待ち3秒、先読み非対応時の再ロード、信号到着差などの遅れは残り得ます。
+[bimmer-lab の Cluster Themes](https://github.com/bimmer-lab/apps/tree/HEAD/apps/cluster_themes) は panel 全体を描き、Vector では楽曲情報を自前で表示します。NamelsMissing の custom_cluster（`centre_media.js`）や [Cluster+](https://github.com/chyiz/idrive7-cluster-plus/blob/main/apps/cluster_metrics/overlay_renderer.js#L171-L229) も情報を自前で描画しており、純正右欄をそのまま残す方式ではありません。
+
+**右欄を維持したい場合は HUD 装備車で HUD 表示を試せます。** HUD はメーター右欄とは別スロットで、純正ポップアップやリストの表示中は `yield: 1` で退避します。対象の G01 に HUD が装備されているか、右欄への実際の影響は未確認です。
+
+画像は全位置で48×16 pxです。座標は画像左上を示します。
+
+| ターゲット | 左下（初期位置） | 右下 | HUD 固定位置 |
+| --- | --- | --- | --- |
+| map 0x100、1088×480、z=20 | (264,406) | (720,406) | — |
+| panel 0x203、1920×720、z=12 | (34,668) | (1832,670) | — |
+| hud 0x323/0x373、800×480、z=0 | — | — | (376,336) |
+| hud 0x323/0x373、480×240（サイズ不明時も使用）、z=0 | — | — | (216,208) |
+
+HUD サイズは接続時の `hello` の `targets` から読み取ります。800×480 では [Redline の実測値](https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/redline/hud.js) を参考に、ガラス可視域（およそ x=120〜680、y=120〜360）内で純正速度表示（x=116〜352、y=320〜368）の右に置きます。他のサイズでは下部中央に置き、サイズ不明時は800×480 の可視域にも収まる480×240 用の座標を使います。
+
+表示設定がオンの間は画像レイヤーを保持します。[先読み対応](https://github.com/robertnisipeanu/idrive-apps/blob/main/native/cluster-render/PROTOCOL.md)なら preload を使い、解放時は透明画像を送って visible をオフにし、純正表示へ枠を返します。透明画像だけでは枠を占有します。非排他、contend=false、guide_hold=false で純正地図との競合を避け、CarPlay のターンボックスを覆う案内枠の保持も要求しません。標準のフェード250 ms、panel の解放待ち3秒、先読み非対応時の再ロード、信号到着差などの遅れは残り得ます。
 
 元から PNG 圧縮はありません。透明と3段階の RGBA を起動時に作り、変化・表示復帰時に送信します。500 ms の定期再送は廃止しました。切断時は再送キャッシュからレイヤーを削除し、判定入力を破棄します。再接続時は透明画像から始めます。
 
 ## 未確認事項
 
-**0.4.1 の実車動作と実サーバーへの送信は未確認です。** 車載環境での URL 入力、通信権限、証明書検証、到達性、サーバーの受理結果は別途確認が必要です。
+**0.5.0 の実車動作と実サーバーへの送信は未確認です。** 車載環境での URL 入力、通信権限、証明書検証、到達性、サーバーの受理結果は別途確認が必要です。
 
 - G01 のソフトウェア版における各インターフェースの公開、購読権限、列挙名、ビット配置、通知周期。変化時だけ通知される車両では踏み続けても表示が消えます。
 - スイッチと運転者の操作との対応、Auto Hold・ACC・自動制動時の違い、相対段階の意味。制動灯の実点灯も保証できません。
 - 対象車での Store インストール、SDK リンク、手動起動後のバックグラウンド継続、スリープ復帰、設定保持、日本語表示、ログ取得方法。
+- 対象車の HUD 装備有無、HUD の実車動作、表示位置と視認性、右欄の維持、純正ポップアップ時の退避と復帰。
 - 地図レイヤーの利用可否、全メーターモード・警告・ナビ・他アプリとの干渉。警告を検知して退避する機能はありません。
 
 ## 開発と構成
@@ -121,9 +135,9 @@ python3 test/package.py
 python3 vendor/mgu-kit/tools/build.py --omit-sdk yuorz_brake_indicator
 ```
 
-最初の2つは模擬入力のテストと、Store に宣言したファイルだけで行うパッケージ検査です。最後のコマンドで Store 用の `dist/yuorz_brake_indicator@0.4.1.tgz` とローカル用の展開ツリー、`.mgu` が生成されます。車載の Node.js 8.16.2 と実機の renderer での動作検証は別途必要です。
+最初の2つは模擬入力のテストと、Store に宣言したファイルだけで行うパッケージ検査です。最後のコマンドで Store 用の `dist/yuorz_brake_indicator@0.5.0.tgz` とローカル用の展開ツリー、`.mgu` が生成されます。車載の Node.js 8.16.2 と実機の renderer での動作検証は別途必要です。
 
 - `mgu-repo.json` と `apps/yuorz_brake_indicator/app.json` に配布定義、信号、設定項目を記述しています。
 - 同ディレクトリの `main.js` が起動、`controller.js` が購読と表示制御、`debug.js` が記録と送信データ生成、`settings.js` が URL 編集と HTTPS 送信、`indicator.js` が判定と描画、`icon.png` がアプリアイコンです。
-- `cluster_render_client.js` は [Redline のクライアント](https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/redline/cluster_render_client.js) に preload 対応と画像送信通知を追加したものです。配布条件は同ディレクトリの `LICENSE` と `NOTICE` にあります。
+- `cluster_render_client.js` は [Redline のクライアント](https://github.com/cauliflowermossgrape/idrive7-apps/blob/main/apps/redline/cluster_render_client.js) に preload・yield 対応と画像送信通知を追加したものです。配布条件は同ディレクトリの `LICENSE` と `NOTICE` にあります。
 - `vendor/mgu-kit/` は [mgu-kit](https://github.com/chyiz/mgu-kit/tree/65b97d7092d05bcf1df89eb02593696826238197) のビルドと実行に使う部分です。時計購読、汎用の車両メソッド呼び出し・書き込み・ポーリングを除き、購読先の切断通知を追加しました。BMW の `oap-sdk` はヘッドユニット側で供給されます。

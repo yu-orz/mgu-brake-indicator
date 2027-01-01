@@ -1,7 +1,7 @@
 'use strict';
 
 const { ClusterRender } = require('./cluster_render_client');
-const { sources, decoder, detector, diagnostic, layer, mapRight, panel, panelRight, pixels } = require('./indicator');
+const { sources, decoder, detector, diagnostic, layer, mapRight, panel, panelRight, hudLayout, pixels } = require('./indicator');
 
 const { debugLog } = require('./debug');
 const { wireSettings } = require('./settings');
@@ -26,8 +26,20 @@ function start(ctx, renderer, clock) {
 
     let lastLog = -Infinity, pending, framesSent;
 
+    function requestedLayout() {
+        if (settings.get('hud') === true) return hudLayout(cr.targets);
+        if (settings.get('display') !== true) return null;
+        const right = settings.get('right') === true;
+        if (settings.get('panel') === true) return right ? panelRight : panel;
+        return right ? mapRight : layer;
+    }
+
+    function rightPlacement() {
+        return (!layout || layout.target !== 'hud') && settings.get('right') === true;
+    }
+
     function state(event, atMs, reason) {
-        return { event, atMs, reason, target: layout && layout.target, right: settings.get('right'),
+        return { event, atMs, reason, target: layout && layout.target, right: rightPlacement(),
             ready: cr.ready, preload: cr.preload, targetState, layerState };
     }
 
@@ -82,10 +94,7 @@ function start(ctx, renderer, clock) {
         const result = brake.read(time, auto);
         const debug = settings.get('debug') === true;
         const decidedAtMs = debug ? now() : null;
-        const right = settings.get('right') === true;
-        const position = settings.get('panel') === true ?
-            (right ? panelRight : panel) : (right ? mapRight : layer);
-        const requested = settings.get('display') === true ? position : null;
+        const requested = requestedLayout();
         if (requested !== layout) {
             const previous = layout;
             drop();
@@ -97,7 +106,7 @@ function start(ctx, renderer, clock) {
         framesSent = debug ? [] : null;
         const painted = layout && cr.ready && paint(result.value || 0, decidedAtMs);
         if (debug) {
-            const key = [result.reason, result.value, auto, layout && layout.target, right, cr.ready, shown].join('/');
+            const key = [result.reason, result.value, auto, layout && layout.target, rightPlacement(), cr.ready, shown].join('/');
             if (changed || painted || framesSent.length || key !== lastTrace || time - lastLog >= 200) {
                 trace.decision(state('decision', decidedAtMs), brake.samples, result, auto, shown);
                 framesSent.forEach(trace.write);

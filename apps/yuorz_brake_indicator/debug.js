@@ -18,7 +18,7 @@ function project(row, enums) {
     if (event === 'frame') {
         return Object.assign(out, { decidedAtMs: number(row.decidedAtMs), value: number(row.value) });
     }
-    out.target = choice(row.target, ['map', 'panel']);
+    out.target = choice(row.target, ['map', 'panel', 'hud']);
     out.right = row.right === true;
     out.ready = row.ready === true;
     out.preload = row.preload === true;

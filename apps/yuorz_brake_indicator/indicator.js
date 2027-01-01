@@ -95,6 +95,23 @@ const mapRight = Object.assign({}, layer, { x: 720 });
 const panel = Object.assign({}, layer, { target: 'panel', z: 12, x: 34, y: 668 });
 const panelRight = Object.assign({}, panel, { x: 1832, y: 670 });
 
+// refresh compares layouts by identity, including across hello events.
+const hudLayouts = new Map();
+function hudLayout(targets) {
+    const size = /(?:^|,)\s*hud:(\d+)x(\d+)\s*(?:,|$)/.exec(targets || '');
+    const width = size ? Number(size[1]) : 480;
+    const height = size ? Number(size[2]) : 240;
+    const key = width + 'x' + height;
+    if (!hudLayouts.has(key)) {
+        // On the large HUD keep clear of the stock speed readout.
+        const large = key === '800x480';
+        const x = large ? 376 : Math.max(0, Math.floor((width - layer.w) / 2));
+        const y = large ? 336 : Math.max(0, height - 32);
+        hudLayouts.set(key, Object.assign({}, layer, { target: 'hud', z: 0, x, y, yield: true }));
+    }
+    return hudLayouts.get(key);
+}
+
 function pixels(value) {
     const rgba = Buffer.alloc(layer.w * layer.h * 4);
     if (!Number.isInteger(value) || value < 1 || value > 3) return rgba;
@@ -119,4 +136,4 @@ function pixels(value) {
     return rgba;
 }
 
-module.exports = { sources, decoder, detector, diagnostic, layer, mapRight, panel, panelRight, pixels };
+module.exports = { sources, decoder, detector, diagnostic, layer, mapRight, panel, panelRight, hudLayout, pixels };
