@@ -2,12 +2,30 @@
 
 const sources = [
     { iface: 'de.bmw.powertrain.Powertrain', field: 'InformationVehicleDrive', member: 'dummy2' },
-    { iface: 'de.bmw.chassis.VehicleStabilizationManagement', field: 'StabilizationManagement', member: 'statusBrakingDriver' }
+    { iface: 'de.bmw.chassis.VehicleStabilizationManagement', field: 'StabilizationManagement', member: 'statusBrakingDriver' },
+    { iface: 'de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl',
+        field: 'displayDriverAssistanceLongitudinal', member: 'activeFuncLongitudinal' },
+    { iface: 'de.bmw.infotainment.vehicle.CDS2',
+        field: 'statusLongitudinalAccelerationMassCenter', member: 'longitudinalAccelerationCentreOfGravity' }
 ];
 
 function decoder(source, config) {
     const field = config.fields[source.field];
     const member = field.schema.e.find(entry => entry.n === source.member);
+    if (source.member === 'activeFuncLongitudinal') {
+        const names = member.e;
+        if (!names || !Number.isInteger(names.XCC_AKTIV)) throw Error('XCC enum unavailable');
+        return (raw, active) => {
+            if (![true, false, 1, 0].includes(active)) return null;
+            if (raw === 'XCC_AKTIV' || raw === names.XCC_AKTIV) return Boolean(active);
+            return Object.keys(names).some(k => raw === k || raw === names[k]) ? false : null;
+        };
+    }
+    if (source.member === 'longitudinalAccelerationCentreOfGravity') {
+        if (member.t !== 'UInt16') throw Error('unexpected acceleration schema');
+        // Cluster+ CDS2 scaling, m/s². Reject reserved and implausible values.
+        return raw => Number.isInteger(raw) && raw >= 22500 && raw <= 42500 ? (raw - 32500) * 0.002 : null;
+    }
     if (source.member === 'dummy2') {
         const names = member.e;
         const on = 'BLS_MINUS_BETAETIGUNG';
@@ -31,7 +49,7 @@ function decoder(source, config) {
 }
 
 const FRESH_MS = 500;
-const DEBOUNCE_MS = 100;
+const AUTO_DECEL = -1.0; // m/s², experimental proxy, not hydraulic pressure
 
 function quality(sample, now) {
     if (!sample) return '未受信';
@@ -40,33 +58,20 @@ function quality(sample, now) {
     return sample.value === null ? '無効' : '';
 }
 
-// Re-evaluate before replacing a sample too: a gap can span the expiry
-// boundary between timer ticks. Never latch an old decision during a change.
 function detector() {
-    const samples = [null, null];
-    let candidate = null, since;
-    function read(now) {
+    const samples = sources.map(() => null);
+    function read(now, auto) {
         const errors = samples.map(s => quality(s, now));
         let reason = errors[0] ? 'BLS' + errors[0] : errors[1] ? 'DSC' + errors[1] : '';
         if (!reason && samples[0].value !== (samples[1].value > 0)) reason = '不一致';
-        if (reason) {
-            candidate = null;
-            return { value: null, reason };
+        if (!reason && samples[0].value) return { value: samples[1].value, reason: '踏込' };
+        // Independent, opt-in estimate. Never infer braking from deceleration alone.
+        if (auto && !errors[2] && !errors[3] && samples[2].value === true && samples[3].value <= AUTO_DECEL) {
+            return { value: 1, reason: 'ACC減速推定' };
         }
-        const pressed = samples[0].value;
-        if (candidate !== pressed) {
-            candidate = pressed;
-            since = now;
-        }
-        if (now - since < DEBOUNCE_MS) return { value: null, reason: '確認中' };
-        return { value: samples[1].value, reason: pressed ? '踏込' : '解放' };
+        return reason ? { value: null, reason } : { value: 0, reason: '解放' };
     }
-    function update(i, sample, now) {
-        read(now);
-        samples[i] = sample;
-        return read(now);
-    }
-    return { samples, read, update };
+    return { samples, read };
 }
 
 function diagnostic(samples, now, result) {
@@ -74,15 +79,16 @@ function diagnostic(samples, now, result) {
         if (!s) return '-';
         const raw = typeof s.raw === 'string' ? s.raw.slice(0, 32)
             : typeof s.raw === 'number' ? String(s.raw) : '?';
-        return raw + (quality(s, now) ? '!' : '');
+        const flag = s.active === undefined ? '?' : Number(s.active);
+        return raw + (s.xcc ? '/' + flag : '') + (quality(s, now) ? '!' : '');
     });
-    return 'BLS ' + values[0] + ' / DSC ' + values[1] + '  ' + result.reason;
+    return 'BLS ' + values[0] + ' / DSC ' + values[1] + ' / XCC ' + values[2] + ' / AX ' + values[3] + '  ' + result.reason;
 }
 
 // Cluster+ MAP_LEFT/RIGHT_RECT and CORNER_LEFT/RIGHT_BASE (ID7).
 // Keep clear of MAP_SPEED_RECT (ends at x=220) and the central route.
 const layer = {
-    target: 'map', klass: 'overlay', z: 20, x: 264, y: 406, w: 64, h: 16,
+    target: 'map', klass: 'overlay', z: 20, x: 264, y: 406, w: 48, h: 16, fps: 60, guide_hold: false,
     visible: false, exclusive: false, contend: false
 };
 const mapRight = Object.assign({}, layer, { x: 720 });
@@ -104,9 +110,9 @@ function pixels(value) {
     }
     for (let i = 0; i < 3; i++) {
         for (let y = 4; y < 12; y++) {
-            for (let x = 0; x < 14; x++) {
-                const border = x === 0 || x === 13 || y === 4 || y === 11;
-                dot(17 + 16 * i + x, y, border ? edge : i < value ? red : 0x53606cff);
+            for (let x = 0; x < 9; x++) {
+                const border = x === 0 || x === 8 || y === 4 || y === 11;
+                dot(17 + 10 * i + x, y, border ? edge : i < value ? red : 0x53606cff);
             }
         }
     }
